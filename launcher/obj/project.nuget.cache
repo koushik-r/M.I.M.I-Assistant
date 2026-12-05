@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "dgSpecHash": "J2qKX0WObwM=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\307323\\OneDrive - Insurance Holdings\\Documents\\Test\\M.I.M.I-Assistant\\launcher\\Mimi.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\307323\\.nuget\\packages\\microsoft.net.illink.tasks\\11.0.0\\microsoft.net.illink.tasks.11.0.0.nupkg.sha512",
+    "C:\\Users\\307323\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x64\\11.0.0\\microsoft.netcore.app.runtime.win-x64.11.0.0.nupkg.sha512",
+    "C:\\Users\\307323\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x64\\11.0.0\\microsoft.windowsdesktop.app.runtime.win-x64.11.0.0.nupkg.sha512",
+    "C:\\Users\\307323\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x64\\11.0.0\\microsoft.aspnetcore.app.runtime.win-x64.11.0.0.nupkg.sha512"
+  ],
+  "logs": []
+}

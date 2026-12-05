@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+config.yaml
+data/
+.pytest_cache/
+companion/publish/
+companion/**/bin/
+companion/**/obj/
+mimi/node_modules/

@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+  <title>Companion</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="pet"><canvas id="canvas"></canvas></div>
+  <div id="hit"></div>
+  <div id="fx"></div>
+  <div id="badge" hidden></div>
+  <div id="bubble" hidden></div>
+  <form id="chat" hidden>
+    <label id="clip" title="Attach a picture">📎<input id="file" type="file" accept="image/*" hidden></label>
+    <input id="text" autocomplete="off" maxlength="2000">
+    <button>Send</button>
+  </form>
+  <section id="panel" hidden>
+    <header><b>Card updates</b><button id="closePanel" type="button">✕</button></header>
+    <div id="cards"></div>
+  </section>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

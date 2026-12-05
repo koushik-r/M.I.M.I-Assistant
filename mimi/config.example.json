@@ -1,0 +1,9 @@
+{
+  "name": "Mimi",
+  "startState": "last",
+  "hotkey": "Control+I",
+  "port": 47800,
+  "backendUrl": "",
+  "backendTokenEnv": "COMPANION_BACKEND_TOKEN",
+  "eventsFile": ""
+}
