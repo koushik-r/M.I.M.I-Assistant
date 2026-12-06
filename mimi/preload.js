@@ -13,7 +13,6 @@ contextBridge.exposeInMainWorld('companion', {
   openSettings: (tab) => ipcRenderer.invoke('settings:open', tab),
   music: {
     list: () => ipcRenderer.invoke('music:list'),
-    add: (kind) => ipcRenderer.invoke('music:add', kind),
     state: (s) => ipcRenderer.send('music:state', s),
     volume: (v) => ipcRenderer.send('music:volume', v),
   },

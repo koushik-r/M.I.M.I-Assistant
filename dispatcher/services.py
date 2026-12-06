@@ -93,16 +93,19 @@ def merge(base_repos: dict, data_dir) -> dict:
     return repos
 
 
+def _base(cfg) -> dict:
+    """The repos config.yaml itself lists (possibly none). Objects without that field fall back to their own repos."""
+    base = getattr(cfg, "base_repos", None)
+    return cfg.repos if base is None else base
+
+
 def refresh(cfg):
     """cfg with `repos` recomputed from config.yaml + services.json (cheap; call once per loop tick)."""
-    base = getattr(cfg, "base_repos", None)
-    if not base and not services_path(cfg.data_dir).exists():
-        return cfg
-    repos = merge(base or cfg.repos, cfg.data_dir)
+    repos = merge(_base(cfg), cfg.data_dir)
     return cfg if repos == cfg.repos else replace(cfg, repos=repos)
 
 
 def describe(cfg) -> tuple[list, str]:
     """For the snapshot Settings reads: every service (including disabled and broken ones) and a file-level note."""
-    resolved, problems = resolve(getattr(cfg, "base_repos", None) or cfg.repos, cfg.data_dir)
+    resolved, problems = resolve(_base(cfg), cfg.data_dir)
     return sorted(resolved.values(), key=lambda s: s["name"].lower()), (problems[0] if problems else "")

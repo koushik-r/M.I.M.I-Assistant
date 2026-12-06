@@ -20,6 +20,9 @@
   "productName": "Mimi",
   "build": {
     "appId": "local.mimi.companion",
+    "extraResources": [
+      { "from": "../dispatcher", "to": "dispatcher", "filter": ["*.py"] }
+    ],
     "files": [
       "*.js",
       "*.html",
@@ -29,7 +32,6 @@
     ],
     "win": {
       "target": "portable",
-      "signAndEditExecutable": false,
       "artifactName": "Mimi.exe"
     }
   }

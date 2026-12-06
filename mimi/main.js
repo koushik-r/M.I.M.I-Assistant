@@ -1,19 +1,24 @@
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, powerMonitor, globalShortcut, clipboard, shell, dialog, protocol, net } = require('electron');
-const { pathToFileURL } = require('url');
+const { app, BrowserWindow, WebContentsView, Tray, Menu, nativeImage, ipcMain, screen, powerMonitor, globalShortcut, clipboard, shell, dialog, protocol, net } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const brain = require('./brain');
 const { createServer } = require('./server');
 const { createStore } = require('./store');
 const { createDispatcher, menuItem, details } = require('./dispatcher');
-const { createLibrary, scan, EXTENSIONS } = require('./library');
+const { createLibrary } = require('./library');
+const webmusic = require('./webmusic');
+const { createDispConfig } = require('./dispcfg');
+const { createAzure } = require('./azure');
+const { createRunner } = require('./runner');
 
-// Music is played from mimi-music://t/<id>; main maps ids to the files the user picked and nothing else.
+// Music is played from mimi-music://t/<id>; main maps ids to the stream addresses of songs the user added and nothing else.
 protocol.registerSchemesAsPrivileged([{ scheme: 'mimi-music', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 const defaults = require('./config.example.json');
-let win, tray, config, store, dispatcher, cursorTimer, library, rendererReady = false;
+let win, tray, config, store, dispatcher, cursorTimer, library, dispcfg, azure, runner, rendererReady = false;
 let musicState = { playing: false, title: '', count: 0 };
+let eventsFile = '';
 
 function loadConfig() {
   const file = path.join(app.getPath('userData'), 'config.json');
@@ -79,11 +84,9 @@ function setPref(key, value) {
 
 function template() {
   const roam = [['floor', 'Walk along the bottom'], ['anywhere', 'Roam the whole screen'], ['follow', 'Follow my mouse'], ['stay', 'Stay put']];
-  const disp = dispatcher;
   return [
     { label: store.state.on ? 'Turn off' : 'Turn on', click: () => setPower(!store.state.on) },
-    ...(disp ? [{ label: 'Dispatcher status…', click: openStatus }] : []),
-    { label: 'Settings…', click: () => openSettings() },
+    { label: 'Dispatcher…', click: openStatus },   // shows the cards, or "configure" when not set up; its ⚙ (top right) opens Settings
     { type: 'separator' },
     { label: 'Throw a ball', click: () => command('ball') },
     { label: 'Give a cookie', click: () => command('cookie') },
@@ -93,8 +96,7 @@ function template() {
       { label: 'Previous', click: () => musicCommand('prev') },
       { label: 'Next', click: () => musicCommand('next') },
       { type: 'separator' },
-      { label: 'Add songs…', click: () => addMusic('files') },
-      { label: 'Add a folder…', click: () => addMusic('folder') },
+      { label: 'Find music…', click: () => openSettings('music') },
       { label: 'Show player', click: () => command('player') },
       { label: 'Clear playlist', click: () => { library.clear(); sendMusicList(); } },
     ] },
@@ -117,29 +119,41 @@ function openStatus() {
   statusWin.setMenuBarVisibility(false);
   statusWin.webContents.on('will-navigate', (e) => e.preventDefault());
   statusWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  statusWin.on('resize', fitSettings);
+  statusWin.on('closed', () => { settingsView = null; });
   statusWin.loadFile(path.join(__dirname, 'status.html'));
 }
-// ---------- settings window (opened from the ⚙ icon, the tray or her right-click menu) ----------
-let settingsWin;
+// ---------- settings: shown inside the Dispatcher window (a view over it), opened from its ⚙ or the tray ----------
+let settingsView;
 const live = (w) => w && !w.isDestroyed();
-const fromSettings = (e) => live(settingsWin) && e.sender === settingsWin.webContents;
-const pushSettings = () => { if (live(settingsWin)) settingsWin.webContents.send('changed'); };
-function openSettings(tab) {
-  if (live(settingsWin)) { settingsWin.show(); settingsWin.focus(); if (tab) settingsWin.webContents.send('tab', tab); return; }
-  settingsWin = new BrowserWindow({
-    width: 960, height: 700, title: 'Settings', autoHideMenuBar: true, backgroundColor: '#05080f',
-    webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
-  });
-  settingsWin.setMenuBarVisibility(false);
-  settingsWin.webContents.on('will-navigate', (e) => e.preventDefault());
-  settingsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  settingsWin.loadFile(path.join(__dirname, 'settings.html'), tab ? { query: { tab } } : undefined);
+const viewLive = () => settingsView && !settingsView.webContents.isDestroyed();
+const fromSettings = (e) => viewLive() && e.sender === settingsView.webContents;
+const pushSettings = () => { if (viewLive()) settingsView.webContents.send('changed'); };
+const fitSettings = () => { if (viewLive() && live(statusWin)) { const b = statusWin.getContentBounds(); settingsView.setBounds({ x: 0, y: 0, width: b.width, height: b.height }); } };
+function closeSettings() {
+  if (!viewLive()) return;
+  if (live(statusWin)) statusWin.contentView.removeChildView(settingsView);
+  settingsView.webContents.close();
+  settingsView = null;
+  if (live(statusWin)) statusWin.webContents.send('refresh');
 }
-const fromStatus = (e) => [statusWin, settingsWin].some((w) => live(w) && e.sender === w.webContents);
+function openSettings(tab) {
+  openStatus();
+  if (viewLive()) { if (tab) settingsView.webContents.send('tab', tab); return; }
+  settingsView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  settingsView.setBackgroundColor('#05080f');
+  statusWin.contentView.addChildView(settingsView);
+  fitSettings();
+  settingsView.webContents.on('will-navigate', (e) => e.preventDefault());
+  settingsView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  settingsView.webContents.loadFile(path.join(__dirname, 'settings.html'), tab ? { query: { tab } } : undefined);
+}
+const fromStatus = (e) => (live(statusWin) && e.sender === statusWin.webContents) || fromSettings(e);
+ipcMain.handle('settings:close', (e) => { if (fromSettings(e)) closeSettings(); });
 ipcMain.handle('settings:open', (e, tab) => { if (fromStatus(e) || fromWindow(e)) openSettings(tab === 'music' || tab === 'dispatcher' ? tab : undefined); });
 
 // Per-user config.json (in %APPDATA%\Mimi). Most fields apply at once; port and eventsFile need a restart.
-const CONFIG_KEYS = ['name', 'hotkey', 'port', 'startState', 'backendUrl', 'backendTokenEnv', 'eventsFile'];
+const CONFIG_KEYS = ['name', 'hotkey', 'port', 'startState', 'backendUrl', 'backendTokenEnv', 'eventsFile', 'jamendoClientId', 'autoStartDispatcher'];
 const publicConfig = () => Object.fromEntries(CONFIG_KEYS.map((k) => [k, config[k] ?? defaults[k] ?? '']));
 function validate(c) {
   const out = {}, str = (k, max) => { if (typeof c[k] !== 'string' || c[k].length > max) throw new Error(`${k} is not valid`); return c[k].trim(); };
@@ -153,6 +167,9 @@ function validate(c) {
   out.backendTokenEnv = str('backendTokenEnv', 100);
   if (out.backendTokenEnv && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(out.backendTokenEnv)) throw new Error('Token variable name may only use letters, digits and _');
   out.eventsFile = str('eventsFile', 500);
+  out.jamendoClientId = typeof c.jamendoClientId === 'string' ? c.jamendoClientId.trim() : '';
+  if (!/^[A-Za-z0-9]{0,64}$/.test(out.jamendoClientId)) throw new Error('Jamendo client ID may only use letters and digits');
+  out.autoStartDispatcher = c.autoStartDispatcher !== false;
   return out;
 }
 function applyHotkey(next) {
@@ -195,9 +212,7 @@ ipcMain.handle('services:pick', async (e) => {
   const r = await dialog.showOpenDialog({ title: 'Pick the service folder (a git repo)', properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const dir = r.filePaths[0];
-  let names = []; try { names = fs.readdirSync(dir); } catch { /* unreadable: no guess */ }
-  const kind = names.includes('package.json') && !names.some((n) => /\.(sln|csproj)$/i.test(n)) ? 'ui' : 'backend';
-  return { path: dir, name: path.basename(dir).replace(/[^\w.\-]/g, '_').slice(0, 80), kind, git: isGit(dir) };
+  return { path: dir, name: path.basename(dir).replace(/[^\w.\-]/g, '_').slice(0, 80), kind: guessKind(dir), git: isGit(dir) };
 });
 ipcMain.handle('services:save', (e, rows) => {
   if (!fromSettings(e) || !dispatcher) return { ok: false, error: 'the app is not linked to a dispatcher' };
@@ -229,13 +244,70 @@ ipcMain.handle('services:save', (e, rows) => {
   } catch (err) { return { ok: false, error: err.message }; }
 });
 
-ipcMain.handle('settings:get', (e) => {
+ipcMain.handle('disp:save', (e, values) => {
+  if (!fromSettings(e)) return { ok: false, error: 'not allowed' };
+  try {
+    const before = JSON.stringify(dispcfg.read());
+    dispcfg.save(values);
+    pushSettings();
+    return { ok: true, changed: before !== JSON.stringify(dispcfg.read()), restartApp: (config.eventsFile || path.join(dispcfg.dataDir(), 'events.jsonl')) !== eventsFile };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+// The token only ever travels renderer -> here -> PowerShell's stdin. It is never stored in a file or sent back.
+ipcMain.handle('disp:pat', async (e, token) => {
+  if (!fromSettings(e)) return { ok: false, error: 'not allowed' };
+  try { if (token === null) await azure.clearPat(); else await azure.setPat(token); pushSettings(); return { ok: true }; }
+  catch (err) { return { ok: false, error: err.message }; }
+});
+for (const action of ['start', 'stop', 'restart']) {
+  ipcMain.handle(`disp:${action}`, async (e) => {
+    if (!fromSettings(e)) return { ok: false, message: 'not allowed' };
+    const r = await runner[action]();
+    pushSettings();
+    return r;
+  });
+}
+ipcMain.handle('az:login', (e) => { if (fromSettings(e)) azure.azLogin(); return !!fromSettings(e); });
+ipcMain.handle('az:status', (e) => (fromSettings(e) ? azure.azStatus() : null));
+ipcMain.handle('settings:folder', async (e, title) => {
   if (!fromSettings(e)) return null;
+  const r = await dialog.showOpenDialog({ title: String(title || 'Pick a folder').slice(0, 80), properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+// Git repos inside a folder the user points at (the folder itself, or up to two levels down).
+function findRepos(root, limit = 100) {
+  const out = [], walk = (dir, depth) => {
+    if (out.length >= limit) return;
+    if (isGit(dir)) { out.push(dir); return; }
+    if (depth === 0) return;
+    let names = []; try { names = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !/^(\.|node_modules$)/.test(d.name)).map((d) => d.name); } catch { return; }
+    for (const n of names.sort((a, b) => a.localeCompare(b))) walk(path.join(dir, n), depth - 1);
+  };
+  walk(root, 2);
+  return out;
+}
+const guessKind = (dir) => {
+  let names = []; try { names = fs.readdirSync(dir); } catch { /* unreadable: guess backend */ }
+  return names.includes('package.json') && !names.some((n) => /\.(sln|csproj)$/i.test(n)) ? 'ui' : 'backend';
+};
+ipcMain.handle('repos:scan', async (e) => {
+  if (!fromSettings(e)) return null;
+  const r = await dialog.showOpenDialog({ title: 'Pick the folder that holds your repos', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const root = r.filePaths[0];
+  return { folder: root, repos: findRepos(root).map((dir) => ({ name: path.basename(dir).replace(/[^\w.\-]/g, '_').slice(0, 80), path: dir, kind: guessKind(dir) })) };
+});
+
+ipcMain.handle('settings:get', async (e) => {
+  if (!fromSettings(e)) return null;
+  const py = await runner.python();
   const d = details(dispatcher);
   return {
     config: publicConfig(), configFile: config.file, prefs: prefs(),
     dispatcher: d ? { ...d, companionOn: !!store.state.on } : null,
     music: { tracks: library.tracks(), state: musicState },
+    dispRun: { python: py ? py.version : null, running: runner.running() },
+    dispcfg: { values: dispcfg.read(), missing: dispcfg.missing(azure.cachedPatSet()), patSet: !!azure.cachedPatSet(), file: dispcfg.file, dataDir: dispcfg.dataDir(), eventsFile },
     services: { linked: !!dispatcher, file: servicesFile(), note: d?.servicesNote || '', rows: dispatcher ? serviceRows() : [] },
   };
 });
@@ -265,7 +337,8 @@ ipcMain.handle('settings:pref', (e, key, value) => {
 ipcMain.handle('dispatcher:get', (e) => {
   if (!fromStatus(e)) return null;
   const d = details(dispatcher);
-  return d ? { ...d, companionOn: !!store.state.on } : null;
+  const missing = dispcfg.missing(azure.cachedPatSet());
+  return d ? { ...d, companionOn: !!store.state.on, configured: missing.length === 0, missing } : null;
 });
 ipcMain.handle('dispatcher:pollminutes', (e, m) => (fromStatus(e) && dispatcher ? dispatcher.setPollMinutes(m) : false));
 ipcMain.handle('dispatcher:pollnow', (e) => { if (fromStatus(e) && dispatcher) dispatcher.pollNow(); });
@@ -298,22 +371,6 @@ function musicCommand(action, id) {
   if (!store.state.on) { if (!['play', 'toggle', 'play-id'].includes(action)) return; setPower(true); }
   send('music', { action, id });
 }
-async function addMusic(kind) {
-  const folder = kind === 'folder';
-  const r = await dialog.showOpenDialog({
-    title: folder ? 'Pick a folder of music' : 'Pick your songs',
-    properties: folder ? ['openDirectory'] : ['openFile', 'multiSelect'],
-    filters: folder ? undefined : [{ name: 'Audio', extensions: EXTENSIONS }],
-  });
-  if (r.canceled || !r.filePaths.length) return library.tracks();
-  const files = folder ? r.filePaths.flatMap((d) => scan(d)) : r.filePaths;
-  const wasEmpty = library.tracks().length === 0;
-  const added = library.add(files);
-  sendMusicList();
-  if (added && wasEmpty) musicCommand('play');
-  return library.tracks();
-}
-
 function buildTray() {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')));
@@ -351,7 +408,28 @@ ipcMain.on('focus', (e) => { if (fromWindow(e)) { win.setIgnoreMouseEvents(false
 ipcMain.on('menu', (e) => { if (fromWindow(e)) Menu.buildFromTemplate(template()).popup({ window: win }); });
 ipcMain.on('read', (e) => { if (fromWindow(e)) store.markRead(); });
 ipcMain.handle('music:list', (e) => (fromWindow(e) ? library.tracks() : []));
-ipcMain.handle('music:add', (e, kind) => (fromWindow(e) || fromSettings(e) ? addMusic(kind === 'folder' ? 'folder' : 'files') : null));
+// Web search results wait here under a random id, so the window can only add what a search really returned.
+const found = new Map();
+ipcMain.handle('music:languages', (e) => (fromSettings(e) ? webmusic.languageList() : []));
+ipcMain.handle('music:search', async (e, source, query, language) => {
+  if (!fromSettings(e)) return { ok: false, error: 'not allowed' };
+  try {
+    const results = await webmusic.search(source, query, { clientId: config.jamendoClientId, language: typeof language === 'string' ? language : '' });
+    found.clear();
+    return { ok: true, results: results.map((r) => { const rid = crypto.randomUUID(); found.set(rid, r); return { rid, title: r.title, artist: r.artist, source: r.source, duration: r.duration || 0 }; }) };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('music:add', (e, rid, play) => {
+  if (!fromSettings(e)) return { ok: false, error: 'not allowed' };
+  const r = found.get(rid);
+  if (!r) return { ok: false, error: 'That result expired. Search again.' };
+  try {
+    const id = library.add(r);
+    sendMusicList();
+    if (play) musicCommand('play-id', id); else if (library.tracks().length === 1) musicCommand('play');
+    return { ok: true, id };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
 ipcMain.on('music:state', (e, s) => {
   if (!fromWindow(e) || !s) return;
   musicState = { playing: !!s.playing, title: String(s.title || '').slice(0, 200), count: Number(s.count) || 0 };
@@ -374,17 +452,35 @@ if (!app.requestSingleInstanceLock()) {
     if (config.startState === 'off') store.state.on = false;
     library = createLibrary(store);
     protocol.handle('mimi-music', async (req) => {
-      const file = library.fileOf(Number(new URL(req.url).pathname.slice(1)));
-      if (!file) return new Response('not found', { status: 404 });
+      const url = webmusic.safeStreamUrl(library.urlOf(Number(new URL(req.url).pathname.slice(1))));
+      if (!url) return new Response('not found', { status: 404 });
       try {
         const range = req.headers.get('range');
-        const res = await net.fetch(pathToFileURL(file).href, range ? { headers: { range } } : undefined);
+        // Audius hands the song out from one of its own servers via a redirect. Electron's manual-redirect mode does not
+        // give us the Location header, so follow it and refuse to pass anything on if it ended up somewhere unsafe.
+        const res = await net.fetch(url, range ? { headers: { range } } : undefined);
+        if (!webmusic.safeStreamUrl(res.url || url)) { try { await res.body?.cancel(); } catch { /* closing anyway */ } return new Response('blocked redirect', { status: 502 }); }
         const headers = Object.fromEntries(res.headers);
-        headers['access-control-allow-origin'] = '*';
+        headers['access-control-allow-origin'] = '*';   // lets the page's analyser read the audio for the dance
         return new Response(res.body, { status: res.status, headers });
-      } catch { return new Response('unreadable', { status: 404 }); }
+      } catch { return new Response('unreachable', { status: 502 }); }
     });
-    dispatcher = createDispatcher(config.eventsFile);
+    dispcfg = createDispConfig(app.getPath('userData'));
+    azure = createAzure(require('./dispcfg').PAT_VAR);
+    // the dispatcher's source ships in the app; it is copied to a stable folder and run with the installed Python
+    const local = process.env.LOCALAPPDATA || path.join(require('os').homedir(), 'AppData', 'Local');
+    runner = createRunner({
+      sourceDir: app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'),
+      programDir: app.isPackaged ? path.join(local, 'Mimi', 'program') : path.join(__dirname, '..'),
+      dataDir: () => dispcfg.dataDir(), userDir: app.getPath('userData'),
+    });
+    azure.patStatus().then(() => {
+      pushSettings();
+      if (config.autoStartDispatcher !== false && !dispcfg.missing(azure.cachedPatSet()).length && !runner.running()) runner.start().then(pushSettings);
+    });
+    // the companion and the dispatcher meet in the dispatcher's data folder, so no path has to be typed in
+    eventsFile = config.eventsFile || path.join(dispcfg.dataDir(), 'events.jsonl');
+    dispatcher = createDispatcher(eventsFile);
     createWindow();
     buildTray();
     if (dispatcher) {   // keeps the tray's countdown fresh (the pet's menu is built on open)
@@ -402,7 +498,7 @@ if (!app.requestSingleInstanceLock()) {
       onMusic: musicCommand,
       status: () => ({ on: store.state.on, unread: store.pending().length, music: musicState }),
     });
-    if (config.eventsFile) require('./watch').watchEvents(config.eventsFile, onAlert);
+    require('./watch').watchEvents(eventsFile, onAlert);
   });
   app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => app.quit());

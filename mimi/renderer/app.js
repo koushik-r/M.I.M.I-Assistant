@@ -26,8 +26,8 @@ function fillList(list) {
   for (const t of list) { const o = document.createElement('option'); o.value = t.id; o.textContent = t.title; sel.append(o); }
   if (music.title) sel.value = String(list.find((t) => t.title === music.title)?.id ?? '');
 }
-$('pAdd').onclick = () => api.music.add('files');
-$('pFolder').onclick = () => api.music.add('folder');
+$('pFind').onclick = () => api.openSettings('music');
+$('pGear').onclick = () => api.openSettings('music');
 $('pPrev').onclick = () => music.prev();
 $('pNext').onclick = () => music.next();
 $('pPlay').onclick = () => music.toggle();

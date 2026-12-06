@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('dispatcher', {
   pollNow: () => ipcRenderer.invoke('dispatcher:pollnow'),
   setCompanion: (on) => ipcRenderer.invoke('dispatcher:companion', on),
   open: (url) => ipcRenderer.invoke('dispatcher:open', url),
+  onRefresh: (fn) => ipcRenderer.on('refresh', () => fn()),
   openSettings: (tab) => ipcRenderer.invoke('settings:open', tab),
   approve: (number, on) => ipcRenderer.invoke('dispatcher:approve', number, on),
   answer: (number, text) => ipcRenderer.invoke('dispatcher:answer', number, text),

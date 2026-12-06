@@ -74,7 +74,7 @@ def launch(cfg) -> str:
     if is_running(cfg):
         return "already running"
     if not cfg.companion_dir:
-        return "not running and companion.dir is not set in config.yaml"
+        return "not running, and no companion folder is configured: start Mimi.exe (or `npm start` in mimi/) yourself"
     exe = electron_exe(cfg)
     if not exe.is_file():
         return f"not running and Electron is missing ({exe}); run `npm ci` in {cfg.companion_dir}"

@@ -268,6 +268,13 @@ function render(s) {
   cur = s; seenAt = Date.now();
   const pill = $('pill');
   if (!s) { pill.textContent = 'not linked'; pill.className = 'pill bad'; return; }
+  const unconfigured = s.configured === false;       // nothing is shown until it is set up in Settings
+  $('notConfigured').hidden = !unconfigured; $('dash').hidden = unconfigured;
+  if (unconfigured) {
+    pill.textContent = 'not configured'; pill.className = 'pill off';
+    $('ncMissing').textContent = s.missing && s.missing.length ? `Still needed: ${s.missing.join(', ')}` : '';
+    return;
+  }
   if (!s.running) { pill.textContent = 'not running'; pill.className = 'pill bad'; }
   else if (!s.on) { pill.textContent = 'dispatcher off'; pill.className = 'pill off'; }
   else { pill.textContent = s.working ? 'working' : 'on'; pill.className = 'pill on'; }
@@ -285,7 +292,10 @@ function render(s) {
 }
 
 async function tick() { try { render(await window.dispatcher.get()); } catch { /* window closing */ } }
-$('gear').onclick = () => window.dispatcher.openSettings();
+$('gear').onclick = () => window.dispatcher.openSettings('dispatcher');
+$('navMusic').onclick = () => window.dispatcher.openSettings('music');
+window.dispatcher.onRefresh(() => tick());
+$('ncOpen').onclick = () => window.dispatcher.openSettings('dispatcher');
 $('pollNow').onclick = async () => { $('pollNow').disabled = true; await window.dispatcher.pollNow(); tick(); };
 $('board').onclick = () => { if (cur && cur.adoUrl) window.dispatcher.open(`${cur.adoUrl}/_boards`); };
 $('q').oninput = () => cur && renderTable(cur);

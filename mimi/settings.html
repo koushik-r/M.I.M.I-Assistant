@@ -44,6 +44,11 @@
   .track.now{background:#0a1526;color:#6cb4ff}
   .track .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .bar .sp{flex:1}
+  .banner{background:#2c2410;border:1px solid #5c4a1c;color:#f0c674;border-radius:10px;padding:10px 14px;margin:0 0 14px;max-width:780px;font-size:13px}
+  .banner.ok{background:#0f2e22;border-color:#1c5a40;color:#6fe0a8}
+  input.mid{width:200px}
+  .check{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid #121d36}.check:first-child{border-top:0}.check .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag{font-size:11px;color:#7d8fb3;margin-left:6px}
   .svc{padding:12px 0;border-bottom:1px solid #121d36;display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}
   .svc:last-child{border-bottom:0}
   .svc .name{font-weight:600;font-size:14px}
@@ -56,10 +61,95 @@
   [hidden]{display:none !important}
 </style></head>
 <body>
-  <header><h1>⚙ Settings</h1><span class="sub" id="where"></span></header>
-  <nav><button id="tabGeneral" class="sel">General</button><button id="tabDispatcher">Dispatcher</button><button id="tabServices">Services</button><button id="tabMusic">Music</button></nav>
+  <header><button id="back" class="ghost" title="Back to the dashboard">← Back</button><h1>⚙ Settings</h1><span class="sub" id="where"></span></header>
+  <nav><button id="tabDispatcher" class="sel">Dispatcher</button><button id="tabMusic">Music</button></nav>
 
-  <section id="general">
+  <section id="dispatcher">
+    <div id="dispStatus" class="banner" hidden></div>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Dispatcher</b><span id="runHelp"></span></div>
+        <button id="runStart">Start</button><button id="runRestart" class="ghost">Restart</button><button id="runStop" class="ghost">Stop</button></div>
+      <div class="set"><div class="txt"><b>Start with Mimi</b><span>Starts the dispatcher by itself when Mimi opens, once the setup below is complete. It keeps running if you close Mimi.</span></div>
+        <button class="sw" id="swAuto"></button></div>
+    </div>
+    <h2>Azure DevOps</h2>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Organization URL</b><span>For example https://dev.azure.com/your-organization</span></div><input id="d_orgUrl" class="wide" type="text" placeholder="https://dev.azure.com/your-organization"></div>
+      <div class="set"><div class="txt"><b>Project</b><span>The Azure DevOps project that holds your cards.</span></div><input id="d_project" class="wide" type="text"></div>
+      <div class="set"><div class="txt"><b>Sign in with</b><span>An access token (PAT), or your Azure account through the Azure CLI.</span></div>
+        <div class="seg" id="d_auth"><button data-v="pat">Access token</button><button data-v="az">Azure sign-in</button></div></div>
+      <div class="set" id="patRow"><div class="txt"><b>Personal access token</b><span id="patHelp">Needs Work Items (Read). Kept only in your Windows user settings, never in a file.</span></div>
+        <input id="patInput" class="mid" type="password" autocomplete="off" placeholder="Paste your token"><button id="patSave">Save token</button><button id="patClear" class="ghost">Remove</button></div>
+      <div class="set" id="azRow"><div class="txt"><b>Azure sign-in</b><span id="azHelp">Opens a terminal where you sign in with <code>az login</code>. Needs the Azure CLI.</span></div>
+        <button id="azLogin">Sign in…</button><button id="azCheck" class="ghost">Check</button></div>
+    </div>
+    <h2>Folders</h2>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Repos folder</b><span>The folder that holds your repos. Pick it, then add the repos below.</span></div><input id="d_reposDir" class="wide" type="text"><button class="ghost" id="d_reposBrowse">Browse…</button></div>
+      <div class="set"><div class="txt"><b>Data folder</b><span>Where the dispatcher keeps its queue and logs. Leave empty for the default.</span></div><input id="d_dataDir" class="wide" type="text" placeholder="(default)"><button class="ghost" id="d_dataBrowse">Browse…</button></div>
+    </div>
+    <h2>Repos</h2>
+    <div id="noSvc" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a dispatcher</b><span>Open Mimi app settings below and clear the Events file, then restart.</span></div></div></div>
+    <div id="svcBody">
+      <div class="sub" style="max-width:780px;margin-bottom:10px">One block per service (repo) the dispatcher works in. Press <b>Save dispatcher settings</b> to apply; the dispatcher then picks changes up within 30 seconds, no restart. Services listed in <b>config.yaml</b> can be disabled or re-pointed here; ones you add are kept in <span id="svcFile"></span>.</div>
+      <div class="card" id="svcFound" hidden></div>
+      <div class="card" id="svcList"></div>
+      <div class="bar"><button id="svcScan">Add repos from a folder…</button><button id="svcAdd" class="ghost">Add one repo…</button><span id="svcMsg" class="msg"></span></div>
+    </div>
+    <h2>Work items</h2>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Work item types</b><span>Comma separated.</span></div><input id="d_workItemTypes" class="wide" type="text"></div>
+      <div class="set"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><input id="d_states" class="wide" type="text"></div>
+      <div class="set"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><input id="d_workStates" class="wide" type="text"></div>
+      <div class="set"><div class="txt"><b>Environment field</b><span>The work item field that says which environment a card is for.</span></div><input id="d_environmentField" class="wide" type="text"></div>
+      <div class="set"><div class="txt"><b>When a card needs you</b><span>Wait for you and carry on with the others, or stop the whole queue.</span></div>
+        <select id="d_onBlock"><option value="continue">Carry on with the others</option><option value="halt">Stop the queue</option></select></div>
+      <div class="set"><div class="txt"><b>Card timeout</b><span>Minutes before a running card is given up on.</span></div><input id="d_cardTimeout" class="num2" type="number" min="1" max="1440"><span class="sub">min</span></div>
+    </div>
+    <div class="bar"><button id="dSave">Save dispatcher settings</button><span id="dMsg" class="msg"></span></div>
+    <div class="sub" style="max-width:780px;margin-bottom:14px">Saved for your Windows user in <span id="dFile"></span>. The dispatcher reads these when it starts (the poll interval and services apply live), so press <b>Restart</b> above after changing them.</div>
+    <h2>Running dispatcher</h2>
+    <div id="noDisp" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a dispatcher</b><span>Open Mimi app settings below and clear the Events file, then restart.</span></div></div></div>
+    <div id="dispBody">
+      <div class="card">
+        <div class="set"><div class="txt"><b>Card selection</b><span id="modeHelp"></span></div>
+          <div class="seg"><button id="mAuto">Auto</button><button id="mManual">Manual</button></div></div>
+        <div class="set"><div class="txt"><b>Dispatcher</b><span>Polls Azure DevOps and works on cards. Turning it off never interrupts a card that is already running.</span></div>
+          <button class="sw" id="swDisp" disabled></button></div>
+        <div class="set"><div class="txt"><b>Companion</b><span>The desktop pet and its alerts. Independent of the dispatcher.</span></div>
+          <button class="sw" id="swComp"></button></div>
+      </div>
+      <div class="card"><div class="set"><div class="txt"><b>Poll interval</b><span>How often Azure DevOps is checked. Takes effect within 30 seconds, no restart.</span></div>
+        <select id="pollSel"></select><input id="pollNum" class="num2" type="number" min="1" max="1440" title="minutes"><span class="sub">min</span>
+        <button id="pollSave">Save</button></div></div>
+      <h2>What the running dispatcher is using (read-only)</h2>
+      <div class="card"><div class="info" id="info"></div></div>
+    </div>
+  </section>
+
+  <section id="music" hidden>
+    <div class="card">
+      <div class="set"><div class="txt"><b id="now">Nothing playing</b><span id="count"></span></div>
+        <button class="ghost" id="mPrev">⏮</button><button id="mPlay">▶</button><button class="ghost" id="mNext">⏭</button></div>
+      <div class="set"><div class="txt"><b>Volume</b><span>Saved for you and shared with the player beside her.</span></div>
+        <input id="vol" type="range" min="0" max="1" step="0.05"></div>
+    </div>
+    <h2>Find music on the web</h2>
+    <div class="card" style="padding-bottom:12px">
+      <div class="bar" style="padding-top:12px"><select id="msrc"><option value="audius">Audius (no key)</option><option value="jamendo">Jamendo (free key)</option></select>
+        <select id="mlang"><option value="">Any language</option></select>
+        <input id="mq" class="wide" type="text" maxlength="80" placeholder="A song, artist or mix…"><button id="msearch">Search</button><button id="mtrend" class="ghost">Trending</button><span id="mmsg" class="msg"></span></div>
+      <div class="set" id="jamRow" hidden><div class="txt"><b>Jamendo client ID</b><span>Free from developer.jamendo.com. Jamendo songs are Creative Commons, from independent artists, with no ads.</span></div>
+        <input id="jamId" class="mid" type="text" placeholder="client id"><button id="jamSave">Save</button></div>
+      <div class="tracks" id="mresults" hidden></div>
+      <div class="sub">Pick any song and play it on demand, with no ads and no account. Audius is artist-uploaded music; Jamendo is independent artists. Spotify and YouTube Music cannot be played ad-free by other apps. Only what you type in the search box is sent.</div>
+    </div>
+    <div class="bar"><h2 style="margin:0">Your playlist</h2><span class="sp"></span><button id="clearAll" class="danger">Clear playlist</button></div>
+    <div class="tracks" id="tracks"></div>
+    <div class="sub" style="margin-top:8px">Songs are streamed from the web while they play; nothing is downloaded to disk.</div>
+  </section>
+  <details id="appSettings" style="margin-top:26px;max-width:780px">
+    <summary style="cursor:pointer;color:#7d8fb3;font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;padding:6px 0">Mimi app settings (name, hotkey, size, connections)</summary>
     <div class="card">
       <div class="set"><div class="txt"><b>Name</b><span>What she is called in the tray and in chat.</span></div><input id="name" type="text" maxlength="40"></div>
       <div class="set"><div class="txt"><b>Hotkey</b><span>Turns her on and off, e.g. Control+I or F8. Leave empty for none.</span></div><input id="hotkey" type="text" maxlength="40"></div>
@@ -74,51 +164,11 @@
     <div class="card">
       <div class="set"><div class="txt"><b>Assistant URL</b><span>Her chat brain. Empty uses a few built-in offline replies.</span></div><input id="backendUrl" class="wide" type="text" placeholder="https://…"></div>
       <div class="set"><div class="txt"><b>Token variable</b><span>Name of the environment variable holding its token (never the token itself).</span></div><input id="backendTokenEnv" class="wide" type="text"></div>
-      <div class="set"><div class="txt"><b>Events file</b><span>The JSON-lines file the dispatcher appends card alerts to. Restart needed.</span></div><input id="eventsFile" class="wide" type="text"></div>
+      <div class="set"><div class="txt"><b>Events file</b><span>Where the dispatcher writes card alerts. Leave empty to use the dispatcher's data folder (recommended). Restart needed.</span></div><input id="eventsFile" class="wide" type="text" placeholder="(automatic)"></div>
       <div class="set"><div class="txt"><b>Local port</b><span>Where the dispatcher talks to her (1024-65535). Restart needed.</span></div><input id="port" class="num2" type="number" min="1024" max="65535"></div>
     </div>
     <div class="bar"><button id="saveGeneral">Save</button><span id="saveMsg" class="msg"></span></div>
     <div class="sub">These are saved for your Windows user only, in <span id="file"></span>.</div>
-  </section>
-
-  <section id="dispatcher" hidden>
-    <div id="noDisp" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a dispatcher</b><span>Set the Events file on the General tab, then restart.</span></div></div></div>
-    <div id="dispBody">
-      <div class="card">
-        <div class="set"><div class="txt"><b>Card selection</b><span id="modeHelp"></span></div>
-          <div class="seg"><button id="mAuto">Auto</button><button id="mManual">Manual</button></div></div>
-        <div class="set"><div class="txt"><b>Dispatcher</b><span>Polls Azure DevOps and works on cards. Turning it off never interrupts a card that is already running.</span></div>
-          <button class="sw" id="swDisp" disabled></button></div>
-        <div class="set"><div class="txt"><b>Companion</b><span>The desktop pet and its alerts. Independent of the dispatcher.</span></div>
-          <button class="sw" id="swComp"></button></div>
-      </div>
-      <div class="card"><div class="set"><div class="txt"><b>Poll interval</b><span>How often Azure DevOps is checked. Takes effect within 30 seconds, no restart.</span></div>
-        <select id="pollSel"></select><input id="pollNum" class="num2" type="number" min="1" max="1440" title="minutes"><span class="sub">min</span>
-        <button id="pollSave">Save</button></div></div>
-      <h2>Dispatcher configuration (read-only, edit config.yaml to change)</h2>
-      <div class="card"><div class="info" id="info"></div></div>
-    </div>
-  </section>
-
-  <section id="services" hidden>
-    <div id="noSvc" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a dispatcher</b><span>Set the Events file on the General tab, then restart.</span></div></div></div>
-    <div id="svcBody">
-      <div class="sub" style="max-width:780px;margin-bottom:10px">One block per service (repo) the dispatcher works in. The dispatcher checks these every 30 seconds, so a change needs no restart. Services listed in <b>config.yaml</b> can be disabled or re-pointed here; ones you add are kept in <span id="svcFile"></span>.</div>
-      <div class="card" id="svcList"></div>
-      <div class="bar"><button id="svcAdd">Add a service…</button><button id="svcSave" class="ghost">Save</button><span id="svcMsg" class="msg"></span></div>
-    </div>
-  </section>
-
-  <section id="music" hidden>
-    <div class="card">
-      <div class="set"><div class="txt"><b id="now">Nothing playing</b><span id="count"></span></div>
-        <button class="ghost" id="mPrev">⏮</button><button id="mPlay">▶</button><button class="ghost" id="mNext">⏭</button></div>
-      <div class="set"><div class="txt"><b>Volume</b><span>Saved for you and shared with the player beside her.</span></div>
-        <input id="vol" type="range" min="0" max="1" step="0.05"></div>
-    </div>
-    <div class="bar"><button id="addFiles">Add songs…</button><button id="addFolder" class="ghost">Add a folder…</button><span class="sp"></span><button id="clearAll" class="danger">Clear playlist</button></div>
-    <div class="tracks" id="tracks"></div>
-    <div class="sub" style="margin-top:8px">Your own files, played where they are. Nothing is uploaded or streamed. mp3, m4a, aac, wav, flac, ogg, opus, webm.</div>
-  </section>
+  </details>
   <script src="settings.js"></script>
 </body></html>

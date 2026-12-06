@@ -1,11 +1,12 @@
-"""Load and validate config.yaml. Secrets come from environment variables only."""
+"""Load and validate the dispatcher config: config.yaml (optional) overlaid by the per-user settings Mimi writes
+(userconfig.py), then the repos from services.py. Secrets come from environment variables only."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
+from . import userconfig
 
 
 class ConfigError(Exception):
@@ -122,9 +123,9 @@ class Config:
         return self.data_dir / "dispatcher.log"
 
     def pat(self) -> str:
-        v = os.environ.get(self.pat_env_var)
+        v = os.environ.get(self.pat_env_var) or userconfig.user_env(self.pat_env_var)
         if not v:
-            raise ConfigError(f"environment variable {self.pat_env_var} is not set")
+            raise ConfigError(f"no Azure DevOps token found ({self.pat_env_var}): enter it in Mimi's Settings > Dispatcher")
         return v
 
 
@@ -145,17 +146,25 @@ def _get(d: dict, *keys, default=_MISSING):
 def load_config(path=None, strict: bool = False) -> Config:
     """strict=True also requires the ADO/Claude values (poller/worker).
     Stage-1 commands (switch, queue) only need paths.data_dir."""
-    path = Path(path or os.environ.get("DISPATCHER_CONFIG")
-                or Path(__file__).resolve().parent.parent / "config.yaml")
-    if not path.is_file():
-        raise ConfigError(f"config file not found: {path} (copy config.example.yaml)")
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    explicit = path or os.environ.get("DISPATCHER_CONFIG")
+    default_yaml = Path(__file__).resolve().parent.parent / "config.yaml"
+    raw: dict = {}
+    if explicit and not Path(explicit).is_file():
+        raise ConfigError(f"config file not found: {explicit}")
+    yaml_file = Path(explicit) if explicit else default_yaml if default_yaml.is_file() else None
+    if yaml_file:                          # config.yaml is optional: Mimi's Settings can supply everything
+        import yaml
+        raw = yaml.safe_load(yaml_file.read_text(encoding="utf-8")) or {}
+    try:
+        raw = userconfig.merge(raw, userconfig.read())
+    except ValueError as e:
+        raise ConfigError(f"{userconfig.config_path()} is not valid ({e}); fix it in Mimi's Settings or delete it") from None
     pat_name = str(_get(raw, "azure_devops", "pat_env_var", default="ADO_PAT"))
     if len(pat_name) > 40 or not pat_name.replace("_", "").isalnum():
         # never echo the value: it is probably a token pasted into the wrong place
         raise ConfigError("azure_devops.pat_env_var must be the NAME of an environment variable (e.g. ADO_PAT), "
                           "not the token itself. Put the token in with scripts\\set-pat.ps1, not in this file")
-    data_dir = Path(_get(raw, "paths", "data_dir"))
+    data_dir = Path(_get(raw, "paths", "data_dir", default=str(userconfig.default_data_dir())))
     watch = _get(raw, "paths", "companion_watch_file", default="") or str(data_dir / "events.jsonl")
     repos = {}
     for name, r in (_get(raw, "repos", default={}) or {}).items():
@@ -181,7 +190,7 @@ def load_config(path=None, strict: bool = False) -> Config:
             default={"Story": "Dev", "Defect": "UAT", "Bug": "QA", "Issue": "UAT"})),
         data_dir=data_dir,
         claude_project_dir=str(_get(raw, "paths", "claude_project_dir", default="")),
-        summary_file=str(_get(raw, "paths", "summary_file", default="")),
+        summary_file=str(_get(raw, "paths", "summary_file", default=str(userconfig.default_summary_file()))),
         companion_watch_file=str(watch),
         on_block=str(_get(raw, "queue", "on_block", default="halt")),
         poll_interval_minutes=int(_get(raw, "queue", "poll_interval_minutes", default=300)),
@@ -208,18 +217,18 @@ def load_config(path=None, strict: bool = False) -> Config:
             raise ConfigError(f"repos.{r.name}.kind must be backend or ui")
     if strict:
         if not cfg.repos:
-            raise ConfigError("repos: at least one repo is required")
+            raise ConfigError("at least one repo is required: add them in Mimi's Settings > Services")
         for r in cfg.repos.values():
             if not (Path(r.path) / ".git").exists():
                 raise ConfigError(f"repos.{r.name}.path is not a git work tree: {r.path}")
         if not Path(cfg.claude_project_dir).is_dir():
-            raise ConfigError(f"claude_project_dir does not exist: {cfg.claude_project_dir}")
+            raise ConfigError(f"the repos folder does not exist: {cfg.claude_project_dir!r} (set it in Mimi's Settings > Dispatcher)")
         sf = Path(cfg.summary_file).resolve()
         for parent in [sf.parent, *sf.parent.parents]:
             if (parent / ".git").exists():
                 raise ConfigError(f"summary_file must be outside any git repo (inside {parent})")
         for name in ("org_url", "project", "environment_field", "claude_project_dir", "summary_file"):
             if not getattr(cfg, name):
-                raise ConfigError(f"config value required but empty: {name}")
+                raise ConfigError(f"required setting is empty: {name} (set it in Mimi's Settings > Dispatcher)")
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     return cfg
