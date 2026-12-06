@@ -116,9 +116,7 @@
   .multi{padding:8px 12px;background:#0c1424;border:1px solid #1c2c4d;border-radius:10px}
 </style></head>
 <body>
-  <header><h1>Dispatcher</h1><span id="pill" class="pill">…</span></header>
-  <nav><button id="tabDash" class="sel">Dashboard</button><button id="tabSet">Settings</button></nav>
-
+  <header><h1>Dispatcher</h1><span id="pill" class="pill">…</span><button id="gear" class="ghost" title="Settings">⚙</button></header>
   <section id="dash">
     <div class="bar">
       <button id="pollNow">Poll Azure DevOps now</button>
@@ -141,20 +139,5 @@
     <div id="empty" class="empty" hidden>No cards match.</div>
   </section>
 
-  <section id="set" hidden>
-    <div class="card">
-      <div class="set"><div class="txt"><b>Card selection</b><span id="modeHelp"></span></div>
-        <div class="seg"><button id="mAuto">Auto</button><button id="mManual">Manual</button></div></div>
-      <div class="set"><div class="txt"><b>Dispatcher</b><span>Polls Azure DevOps and works on cards. Turning it off never interrupts a card that is already running.</span></div>
-        <button class="sw" id="swDisp" disabled></button></div>
-      <div class="set"><div class="txt"><b>Companion (Mimi)</b><span>The desktop pet and its alerts. Independent of the dispatcher.</span></div>
-        <button class="sw" id="swComp"></button></div>
-    </div>
-    <div class="card"><div class="set"><div class="txt"><b>Poll interval</b><span id="pollHelp">How often Mimi checks Azure DevOps. Takes effect within 30 seconds, no restart.</span></div>
-      <select id="pollSel"></select><input id="pollNum" class="num2" type="number" min="1" max="1440" title="minutes"><span class="sub">min</span>
-      <button id="pollSave">Save</button></div></div>
-    <h2>Configuration (edit config.yaml to change)</h2>
-    <div class="card"><div class="info" id="info"></div></div>
-  </section>
   <script src="status.js"></script>
 </body></html>

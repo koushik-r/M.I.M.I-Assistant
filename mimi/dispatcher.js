@@ -151,6 +151,8 @@ function details(d) {
     onBlock: q.on_block || '',
     pollPending: fs.existsSync(path.join(d.dir, 'poll_now')),
     adoCounts: adoCounts,
+    services: q.services || [],
+    servicesNote: q.services_note || '',
     cards: cards.slice().sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 300),
   };
 }

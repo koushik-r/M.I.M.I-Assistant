@@ -22,12 +22,15 @@
     "appId": "local.mimi.companion",
     "files": [
       "*.js",
+      "*.html",
       "config.example.json",
       "assets/**",
       "renderer/**"
     ],
     "win": {
-      "target": "nsis"
+      "target": "portable",
+      "signAndEditExecutable": false,
+      "artifactName": "Mimi.exe"
     }
   }
 }

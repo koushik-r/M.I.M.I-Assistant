@@ -51,6 +51,16 @@ def set_enabled(cfg, enabled: bool) -> dict:
     return _call(cfg, "POST", "/power", {"on": bool(enabled)})
 
 
+MUSIC_ACTIONS = ("play", "pause", "toggle", "next", "prev")
+
+
+def music(cfg, action: str) -> dict:
+    """Play / pause / skip the companion's music player. Same local endpoint as set_enabled; never touches the queue."""
+    if action not in MUSIC_ACTIONS:
+        raise CompanionError(f"unknown music action: {action}")
+    return _call(cfg, "POST", "/music", {"action": action})
+
+
 def quit_app(cfg) -> None:
     _call(cfg, "POST", "/quit", {})
 

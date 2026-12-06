@@ -134,7 +134,9 @@ def run_loop(cfg, queue, source, writer, stop=lambda: False, tick_seconds=30) ->
     next_poll = 0.0
     last_poll = None
     interval = get_poll_minutes(cfg)
+    from .services import refresh
     while not stop():
+        cfg = refresh(cfg)                   # services added/disabled in Mimi's Settings apply on the next tick
         new_iv = get_poll_minutes(cfg)
         if new_iv != interval:               # changed in Settings: count from the last poll
             interval = new_iv

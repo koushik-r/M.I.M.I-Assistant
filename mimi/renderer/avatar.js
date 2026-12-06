@@ -512,9 +512,13 @@ export function createAnimator(avatar) {
     if (gesture === 'shake') p.headY += Math.sin(gestureT * 10) * 0.4;
     if (gesture === 'jump') { const k = Math.abs(Math.sin(gestureT * 5.5)); p.y = k * 0.38; hands(1.22, 1.12, 0.8); p.squash = 0.95 + k * 0.08; p.tail = k * 0.3; }
     if (gesture === 'dance') {
-      const b = Math.sin(gestureT * 7);
-      p.roll = b * 0.14; p.yaw = Math.sin(gestureT * 3.5) * 0.5; p.y = Math.abs(b) * 0.14;
-      p.lx = -0.85; p.rx = 0.85; p.ly = 0.55 + b * 0.5; p.ry = 0.55 - b * 0.5; p.lz = p.rz = 0.3;
+      const ph = s.dancePhase !== undefined ? s.dancePhase * 1.4 : gestureT * 7;   // music: tempo follows the song
+      const beat = s.beat || 0, amp = s.dancePhase !== undefined ? 0.7 + (s.energy || 0) * 0.6 : 1;
+      const b = Math.sin(ph);
+      p.roll = b * 0.14 * amp; p.yaw = Math.sin(ph / 2) * 0.5; p.y = Math.abs(b) * 0.14 * amp + beat * 0.1;
+      p.lx = -0.85; p.rx = 0.85; p.ly = 0.55 + b * 0.5 * amp + beat * 0.25; p.ry = 0.55 - b * 0.5 * amp + beat * 0.25; p.lz = p.rz = 0.3;
+      p.headZ = Math.sin(ph) * 0.1; p.tail = Math.sin(ph * 2) * 0.2; p.ear = beat * 0.25;
+      if (s.dancePhase !== undefined) p.squash = 0.97 + beat * 0.05;
     }
     if (gesture === 'eat') {
       const c = Math.sin(gestureT * 14);

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -70,6 +70,8 @@ class Config:
     queue_mode: str = "auto"   # default when mode.txt is absent: auto = work every queued card, manual = only approved ones
     # Azure DevOps states the dispatcher may work on. Other fetched states (Dev Doing, Dev Testing) are only shown.
     work_states: tuple = ("New", "Dev Queue")
+    # repos exactly as config.yaml lists them. `repos` above is this merged with Settings' services.json (see services.py).
+    base_repos: dict = field(default_factory=dict)
 
     @property
     def ado_project_url(self) -> str:
@@ -158,8 +160,11 @@ def load_config(path=None, strict: bool = False) -> Config:
     repos = {}
     for name, r in (_get(raw, "repos", default={}) or {}).items():
         repos[str(name)] = RepoCfg(str(name), str(r.get("kind", "")), str(r.get("path", "")))
+    from .services import merge   # local import: services.py needs RepoCfg from this module
+    effective = merge(repos, data_dir)
     cfg = Config(
-        repos=repos,
+        repos=effective,
+        base_repos=repos,
         claude_command=tuple(_get(raw, "claude", "command", default=["claude"])),
         allowed_tools=tuple(_get(raw, "claude", "allowed_tools", default=list(DEFAULT_ALLOWED_TOOLS))),
         disallowed_tools=tuple(_get(raw, "claude", "disallowed_tools", default=list(DEFAULT_DISALLOWED_TOOLS))),

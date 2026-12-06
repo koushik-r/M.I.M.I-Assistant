@@ -1,11 +1,12 @@
 # Mimi, your 3D desktop companion
 
-Text only: no microphone, voice or audio.
+Text and music: no microphone or voice. The only sound is songs you pick yourself.
 
 ## Run it (Windows)
-1. Install Node.js 22.12 or newer.
-2. In this folder: `npm install`, then `npm start`. The first start downloads the Electron runtime, so be online for it.
-3. Optional installer: `npm run dist`.
+Full installation steps are in the [main README](../README.md). In short:
+1. Ready-made: double-click the portable `Mimi.exe` (first launch takes up to a minute).
+2. From source: install Node.js 22.12 or newer, then in this folder `npm install` and `npm start`.
+3. Build the portable exe: `npm run dist` (writes `dist/Mimi.exe`).
 
 ## Use
 | Do this | What happens |
@@ -20,8 +21,22 @@ Text only: no microphone, voice or audio.
 
 She sleeps after 3 minutes without keyboard or mouse input, and cries if ignored for 12 minutes while you work.
 
-## Settings
-Edit `config.json` in `%APPDATA%\Mimi\` (created on first run), then restart.
+## Music (your own files, no ads)
+Tray or right-click her, then **Music**: add songs or a whole folder, play, pause, next, previous, show player.
+- The player pill beside her has a song picker, volume and the same buttons. Playlist and volume are remembered.
+- While a song plays she stops roaming and dances: tempo and arm swing follow the loudness, and she bounces on bass hits. If the audio cannot be analysed she keeps a steady beat instead.
+- Formats: mp3, m4a, aac, wav, flac, ogg, opus, webm. Files stay where they are and are only read for playback; nothing is uploaded.
+- From the dispatcher: `python -m dispatcher music play|pause|toggle|next|prev|status`, or `POST http://127.0.0.1:47800/music` with `{"action":"toggle"}`. `GET /status` includes `music`.
+
+## Settings window
+Open it with the ⚙ icon in the Dispatcher window, **Settings…** in the tray, or her right-click menu. Four tabs:
+- **General**: name, hotkey, start state, size, movement, assistant URL, token variable name, events file and port. Saved per Windows user. Everything applies at once except the events file and port, which say "restart needed".
+- **Dispatcher**: auto/manual card selection, dispatcher and companion switches, poll interval, and the dispatcher's `config.yaml` values (read-only; edit that file to change them).
+- **Services**: one block per repo the dispatcher works in (name, backend/ui, folder, on/off). Services listed in `config.yaml` can be disabled or re-pointed; **Add a service…** picks a new folder. Saved to `services.json` in the dispatcher's data folder. The dispatcher re-reads it every 30 seconds, so no restart. A service whose folder is not a git work tree is skipped and shown as such.
+- **Music**: playlist (add songs or a folder, play or remove a song, clear), transport buttons and volume.
+
+## Settings file
+The window edits `config.json` in `%APPDATA%\Mimi\` (created on first run). You can still edit it by hand, then restart.
 - `backendUrl`: your existing assistant. Empty means a few built-in offline replies (not AI).
 - `backendTokenEnv`: name of the environment variable holding its token.
 - `startState`: `last`, `on` or `off`.

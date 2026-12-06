@@ -9,7 +9,9 @@ function clean(body) {
   return out.status ? out : null;
 }
 
-function createServer({ port, onAlert, onPower, onQuit, status }) {
+const MUSIC_ACTIONS = ['play', 'pause', 'toggle', 'next', 'prev'];
+
+function createServer({ port, onAlert, onPower, onQuit, onMusic, status }) {
   const server = http.createServer((req, res) => {
     const reply = (code, data) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
     if (req.headers.origin || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return reply(403, { error: 'local callers only' });
@@ -28,6 +30,7 @@ function createServer({ port, onAlert, onPower, onQuit, status }) {
         return reply(200, { ok: true });
       }
       if (req.url === '/power' && typeof body.on === 'boolean') { onPower(body.on); return reply(200, status()); }
+      if (req.url === '/music' && MUSIC_ACTIONS.includes(body.action)) { onMusic(body.action); return reply(200, status()); }
       if (req.url === '/quit') { reply(200, { ok: true }); return onQuit(); }
       return reply(404, { error: 'not found' });
     });

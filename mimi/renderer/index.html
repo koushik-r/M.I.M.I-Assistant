@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src mimi-music:; style-src 'self' 'unsafe-inline'">
   <title>Companion</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,6 +20,18 @@
   <section id="panel" hidden>
     <header><b>Card updates</b><button id="closePanel" type="button">✕</button></header>
     <div id="cards"></div>
+  </section>
+  <section id="player" hidden>
+    <div class="row"><b id="now">No songs yet</b><button id="pClose" type="button" title="Hide (music keeps playing)">✕</button></div>
+    <select id="pList" title="Pick a song"></select>
+    <div class="row">
+      <button id="pAdd" type="button" title="Add songs">＋</button>
+      <button id="pFolder" type="button" title="Add a folder">📁</button>
+      <button id="pPrev" type="button">⏮</button>
+      <button id="pPlay" type="button">▶</button>
+      <button id="pNext" type="button">⏭</button>
+      <input id="pVol" type="range" min="0" max="1" step="0.05" title="Volume">
+    </div>
   </section>
   <script type="module" src="app.js"></script>
 </body>

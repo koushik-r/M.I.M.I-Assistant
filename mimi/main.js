@@ -1,13 +1,19 @@
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, powerMonitor, globalShortcut, clipboard, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, powerMonitor, globalShortcut, clipboard, shell, dialog, protocol, net } = require('electron');
+const { pathToFileURL } = require('url');
 const fs = require('fs');
 const path = require('path');
 const brain = require('./brain');
 const { createServer } = require('./server');
 const { createStore } = require('./store');
 const { createDispatcher, menuItem, details } = require('./dispatcher');
+const { createLibrary, scan, EXTENSIONS } = require('./library');
+
+// Music is played from mimi-music://t/<id>; main maps ids to the files the user picked and nothing else.
+protocol.registerSchemesAsPrivileged([{ scheme: 'mimi-music', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 const defaults = require('./config.example.json');
-let win, tray, config, store, dispatcher, cursorTimer, rendererReady = false;
+let win, tray, config, store, dispatcher, cursorTimer, library, rendererReady = false;
+let musicState = { playing: false, title: '', count: 0 };
 
 function loadConfig() {
   const file = path.join(app.getPath('userData'), 'config.json');
@@ -21,7 +27,7 @@ function loadConfig() {
 }
 
 const send = (channel, data) => { if (rendererReady && !win.isDestroyed()) win.webContents.send(channel, data); };
-const prefs = () => ({ name: config.name, size: store.state.size, roam: store.state.roam });
+const prefs = () => ({ name: config.name, size: store.state.size, roam: store.state.roam, volume: store.state.volume ?? 0.7 });
 
 function startCursor() {
   clearInterval(cursorTimer);
@@ -68,6 +74,7 @@ function setPref(key, value) {
   store.save();
   send('config', prefs());
   buildTray();
+  pushSettings();
 }
 
 function template() {
@@ -76,10 +83,21 @@ function template() {
   return [
     { label: store.state.on ? 'Turn off' : 'Turn on', click: () => setPower(!store.state.on) },
     ...(disp ? [{ label: 'Dispatcher status…', click: openStatus }] : []),
+    { label: 'Settings…', click: () => openSettings() },
     { type: 'separator' },
     { label: 'Throw a ball', click: () => command('ball') },
     { label: 'Give a cookie', click: () => command('cookie') },
     { label: 'Dance', click: () => command('dance') },
+    { label: 'Music', submenu: [
+      { label: musicState.playing ? 'Pause' : 'Play', click: () => musicCommand('toggle') },
+      { label: 'Previous', click: () => musicCommand('prev') },
+      { label: 'Next', click: () => musicCommand('next') },
+      { type: 'separator' },
+      { label: 'Add songs…', click: () => addMusic('files') },
+      { label: 'Add a folder…', click: () => addMusic('folder') },
+      { label: 'Show player', click: () => command('player') },
+      { label: 'Clear playlist', click: () => { library.clear(); sendMusicList(); } },
+    ] },
     { label: 'Nap', click: () => command('sleep') },
     { type: 'separator' },
     { label: 'Movement', submenu: roam.map(([id, label]) => ({ label, type: 'radio', checked: store.state.roam === id, click: () => setPref('roam', id) })) },
@@ -101,7 +119,149 @@ function openStatus() {
   statusWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   statusWin.loadFile(path.join(__dirname, 'status.html'));
 }
-const fromStatus = (e) => statusWin && !statusWin.isDestroyed() && e.sender === statusWin.webContents;
+// ---------- settings window (opened from the ⚙ icon, the tray or her right-click menu) ----------
+let settingsWin;
+const live = (w) => w && !w.isDestroyed();
+const fromSettings = (e) => live(settingsWin) && e.sender === settingsWin.webContents;
+const pushSettings = () => { if (live(settingsWin)) settingsWin.webContents.send('changed'); };
+function openSettings(tab) {
+  if (live(settingsWin)) { settingsWin.show(); settingsWin.focus(); if (tab) settingsWin.webContents.send('tab', tab); return; }
+  settingsWin = new BrowserWindow({
+    width: 960, height: 700, title: 'Settings', autoHideMenuBar: true, backgroundColor: '#05080f',
+    webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  settingsWin.setMenuBarVisibility(false);
+  settingsWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  settingsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  settingsWin.loadFile(path.join(__dirname, 'settings.html'), tab ? { query: { tab } } : undefined);
+}
+const fromStatus = (e) => [statusWin, settingsWin].some((w) => live(w) && e.sender === w.webContents);
+ipcMain.handle('settings:open', (e, tab) => { if (fromStatus(e) || fromWindow(e)) openSettings(tab === 'music' || tab === 'dispatcher' ? tab : undefined); });
+
+// Per-user config.json (in %APPDATA%\Mimi). Most fields apply at once; port and eventsFile need a restart.
+const CONFIG_KEYS = ['name', 'hotkey', 'port', 'startState', 'backendUrl', 'backendTokenEnv', 'eventsFile'];
+const publicConfig = () => Object.fromEntries(CONFIG_KEYS.map((k) => [k, config[k] ?? defaults[k] ?? '']));
+function validate(c) {
+  const out = {}, str = (k, max) => { if (typeof c[k] !== 'string' || c[k].length > max) throw new Error(`${k} is not valid`); return c[k].trim(); };
+  out.name = str('name', 40); if (!out.name) throw new Error('Name cannot be empty');
+  out.hotkey = str('hotkey', 40);
+  out.port = Number(c.port); if (!Number.isInteger(out.port) || out.port < 1024 || out.port > 65535) throw new Error('Port must be 1024-65535');
+  if (!['last', 'on', 'off'].includes(c.startState)) throw new Error('Start state must be last, on or off');
+  out.startState = c.startState;
+  out.backendUrl = str('backendUrl', 500);
+  if (out.backendUrl && !/^https?:\/\//i.test(out.backendUrl)) throw new Error('Backend URL must start with http:// or https://');
+  out.backendTokenEnv = str('backendTokenEnv', 100);
+  if (out.backendTokenEnv && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(out.backendTokenEnv)) throw new Error('Token variable name may only use letters, digits and _');
+  out.eventsFile = str('eventsFile', 500);
+  return out;
+}
+function applyHotkey(next) {
+  if (next === config.hotkey) return;
+  const old = config.hotkey;
+  if (old) globalShortcut.unregister(old);
+  let ok = true;
+  try { ok = !next || globalShortcut.register(next, () => setPower(!store.state.on)); } catch { ok = false; }
+  if (!ok) {
+    if (old) { try { globalShortcut.register(old, () => setPower(!store.state.on)); } catch { /* keep going */ } }
+    throw new Error(`Hotkey ${next} is not valid or is already taken`);
+  }
+}
+// ---------- services: the repos the dispatcher works in. Written to <data dir>/services.json, which the dispatcher
+// merges over config.yaml's `repos:` and re-reads every tick (see dispatcher/services.py). ----------
+const SERVICE_NAME = /^[A-Za-z0-9][\w.\-]{0,79}$/;
+const SERVICE_KINDS = ['backend', 'ui'];
+const servicesFile = () => (dispatcher ? path.join(dispatcher.dir, 'services.json') : null);
+function readOverrides() {
+  try {
+    const j = JSON.parse(fs.readFileSync(servicesFile(), 'utf8'));
+    return j && j.services && typeof j.services === 'object' && !Array.isArray(j.services) ? j.services : {};
+  } catch { return {}; }
+}
+const isGit = (p) => { try { return !!p && fs.existsSync(path.join(p, '.git')); } catch { return false; } };
+function serviceRows() {
+  const d = details(dispatcher), ov = readOverrides();
+  const base = new Map(((d && d.services) || []).filter((s) => s.yaml).map((s) => [s.name, s.yaml]));
+  return [...new Set([...base.keys(), ...Object.keys(ov)])].sort((a, b) => a.localeCompare(b)).map((name) => {
+    const y = base.get(name) || null, o = ov[name] && typeof ov[name] === 'object' ? ov[name] : {};
+    const row = { name, kind: String(o.kind ?? y?.kind ?? 'backend'), path: String(o.path ?? y?.path ?? ''), enabled: o.enabled !== false,
+      yaml: y, source: y ? (Object.keys(o).length ? 'config.yaml+settings' : 'config.yaml') : 'settings' };
+    row.problem = !SERVICE_NAME.test(name) ? 'name may only use letters, digits, . _ -' : !SERVICE_KINDS.includes(row.kind) ? 'kind must be backend or ui'
+      : !row.path ? 'no path set' : row.source !== 'config.yaml' && !isGit(row.path) ? 'path is not a git work tree' : '';
+    return row;
+  });
+}
+ipcMain.handle('services:pick', async (e) => {
+  if (!fromSettings(e)) return null;
+  const r = await dialog.showOpenDialog({ title: 'Pick the service folder (a git repo)', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = r.filePaths[0];
+  let names = []; try { names = fs.readdirSync(dir); } catch { /* unreadable: no guess */ }
+  const kind = names.includes('package.json') && !names.some((n) => /\.(sln|csproj)$/i.test(n)) ? 'ui' : 'backend';
+  return { path: dir, name: path.basename(dir).replace(/[^\w.\-]/g, '_').slice(0, 80), kind, git: isGit(dir) };
+});
+ipcMain.handle('services:save', (e, rows) => {
+  if (!fromSettings(e) || !dispatcher) return { ok: false, error: 'the app is not linked to a dispatcher' };
+  try {
+    if (!Array.isArray(rows) || rows.length > 200) throw new Error('invalid list');
+    const base = new Map(serviceRows().filter((r) => r.yaml).map((r) => [r.name, r.yaml])), out = {}, seen = new Set();
+    for (const r of rows) {
+      const name = String(r?.name ?? '').trim(), kind = String(r?.kind ?? ''), p = String(r?.path ?? '').trim();
+      if (!SERVICE_NAME.test(name)) throw new Error(`"${name}" is not a valid service name (letters, digits, . _ -)`);
+      if (seen.has(name.toLowerCase())) throw new Error(`"${name}" is listed twice`);
+      seen.add(name.toLowerCase());
+      if (!SERVICE_KINDS.includes(kind)) throw new Error(`${name}: kind must be backend or ui`);
+      if (!p || p.length > 500) throw new Error(`${name}: path is required`);
+      const y = base.get(name), enabled = r.enabled !== false;
+      if (y) {   // a config.yaml service: store only what differs from it
+        const o = {};
+        if (kind !== y.kind) o.kind = kind;
+        if (p !== y.path) o.path = p;
+        if (!enabled) o.enabled = false;
+        if (Object.keys(o).length) out[name] = o;
+      } else out[name] = { kind, path: p, enabled };
+    }
+    const file = servicesFile(), tmp = file + '.tmp';
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, services: out }, null, 2));
+    fs.renameSync(tmp, file);
+    pushSettings();
+    return { ok: true, skipped: serviceRows().filter((r) => r.enabled && r.problem && r.source !== 'config.yaml').map((r) => `${r.name}: ${r.problem}`) };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+
+ipcMain.handle('settings:get', (e) => {
+  if (!fromSettings(e)) return null;
+  const d = details(dispatcher);
+  return {
+    config: publicConfig(), configFile: config.file, prefs: prefs(),
+    dispatcher: d ? { ...d, companionOn: !!store.state.on } : null,
+    music: { tracks: library.tracks(), state: musicState },
+    services: { linked: !!dispatcher, file: servicesFile(), note: d?.servicesNote || '', rows: dispatcher ? serviceRows() : [] },
+  };
+});
+ipcMain.handle('settings:save', (e, c) => {
+  if (!fromSettings(e)) return { ok: false, error: 'not allowed' };
+  try {
+    const v = validate(c || {});
+    applyHotkey(v.hotkey);
+    let disk = {};
+    try { disk = JSON.parse(fs.readFileSync(config.file, 'utf8')); } catch { /* new file */ }
+    const restart = ['port', 'eventsFile'].filter((k) => String(config[k] ?? '') !== String(v[k]));
+    fs.writeFileSync(config.file, JSON.stringify({ ...disk, ...v }, null, 2));
+    Object.assign(config, v);
+    send('config', prefs());
+    buildTray();
+    return { ok: true, restart };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('settings:pref', (e, key, value) => {
+  if (!fromSettings(e)) return false;
+  if (key === 'size' && [0.7, 1, 1.35].includes(value)) setPref('size', value);
+  else if (key === 'roam' && ['floor', 'anywhere', 'follow', 'stay'].includes(value)) setPref('roam', value);
+  else if (key === 'volume' && typeof value === 'number' && value >= 0 && value <= 1) setPref('volume', value);
+  else return false;
+  return true;
+});
 ipcMain.handle('dispatcher:get', (e) => {
   if (!fromStatus(e)) return null;
   const d = details(dispatcher);
@@ -131,6 +291,28 @@ ipcMain.handle('dispatcher:copy', (e, text) => {
 ipcMain.handle('dispatcher:act', (e, number, kind) => { if (fromStatus(e) && dispatcher) dispatcher.act(number, kind); });
 ipcMain.handle('dispatcher:approve', (e, number, on) => { if (fromStatus(e) && dispatcher) dispatcher.approve(number, on !== false); });
 ipcMain.handle('dispatcher:answer', (e, number, text) => (fromStatus(e) && dispatcher ? dispatcher.answer(number, text) : false));
+
+// ---------- music (the user's own files) ----------
+const sendMusicList = () => { send('music-list', library.tracks()); pushSettings(); };
+function musicCommand(action, id) {
+  if (!store.state.on) { if (!['play', 'toggle', 'play-id'].includes(action)) return; setPower(true); }
+  send('music', { action, id });
+}
+async function addMusic(kind) {
+  const folder = kind === 'folder';
+  const r = await dialog.showOpenDialog({
+    title: folder ? 'Pick a folder of music' : 'Pick your songs',
+    properties: folder ? ['openDirectory'] : ['openFile', 'multiSelect'],
+    filters: folder ? undefined : [{ name: 'Audio', extensions: EXTENSIONS }],
+  });
+  if (r.canceled || !r.filePaths.length) return library.tracks();
+  const files = folder ? r.filePaths.flatMap((d) => scan(d)) : r.filePaths;
+  const wasEmpty = library.tracks().length === 0;
+  const added = library.add(files);
+  sendMusicList();
+  if (added && wasEmpty) musicCommand('play');
+  return library.tracks();
+}
 
 function buildTray() {
   if (!tray) {
@@ -168,6 +350,19 @@ ipcMain.on('interactive', (e, v) => { if (fromWindow(e)) win.setIgnoreMouseEvent
 ipcMain.on('focus', (e) => { if (fromWindow(e)) { win.setIgnoreMouseEvents(false); win.focus(); } });
 ipcMain.on('menu', (e) => { if (fromWindow(e)) Menu.buildFromTemplate(template()).popup({ window: win }); });
 ipcMain.on('read', (e) => { if (fromWindow(e)) store.markRead(); });
+ipcMain.handle('music:list', (e) => (fromWindow(e) ? library.tracks() : []));
+ipcMain.handle('music:add', (e, kind) => (fromWindow(e) || fromSettings(e) ? addMusic(kind === 'folder' ? 'folder' : 'files') : null));
+ipcMain.on('music:state', (e, s) => {
+  if (!fromWindow(e) || !s) return;
+  musicState = { playing: !!s.playing, title: String(s.title || '').slice(0, 200), count: Number(s.count) || 0 };
+  buildTray();
+  pushSettings();
+});
+ipcMain.handle('music:remove', (e, id) => { if (fromSettings(e)) { library.remove(Number(id)); sendMusicList(); } });
+ipcMain.handle('music:clear', (e) => { if (fromSettings(e)) { library.clear(); sendMusicList(); } });
+ipcMain.handle('music:play', (e, id) => { if (fromSettings(e)) musicCommand('play-id', Number(id)); });
+ipcMain.handle('music:cmd', (e, action) => { if (fromSettings(e) && ['toggle', 'prev', 'next'].includes(action)) musicCommand(action); });
+ipcMain.on('music:volume', (e, v) => { if (fromWindow(e) && typeof v === 'number' && v >= 0 && v <= 1) setPref('volume', v); });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -177,6 +372,18 @@ if (!app.requestSingleInstanceLock()) {
     store = createStore(path.join(app.getPath('userData'), 'state.json'));
     if (config.startState === 'on') store.state.on = true;
     if (config.startState === 'off') store.state.on = false;
+    library = createLibrary(store);
+    protocol.handle('mimi-music', async (req) => {
+      const file = library.fileOf(Number(new URL(req.url).pathname.slice(1)));
+      if (!file) return new Response('not found', { status: 404 });
+      try {
+        const range = req.headers.get('range');
+        const res = await net.fetch(pathToFileURL(file).href, range ? { headers: { range } } : undefined);
+        const headers = Object.fromEntries(res.headers);
+        headers['access-control-allow-origin'] = '*';
+        return new Response(res.body, { status: res.status, headers });
+      } catch { return new Response('unreadable', { status: 404 }); }
+    });
     dispatcher = createDispatcher(config.eventsFile);
     createWindow();
     buildTray();
@@ -192,7 +399,8 @@ if (!app.requestSingleInstanceLock()) {
       onAlert,
       onPower: setPower,
       onQuit: () => app.quit(),
-      status: () => ({ on: store.state.on, unread: store.pending().length }),
+      onMusic: musicCommand,
+      status: () => ({ on: store.state.on, unread: store.pending().length, music: musicState }),
     });
     if (config.eventsFile) require('./watch').watchEvents(config.eventsFile, onAlert);
   });

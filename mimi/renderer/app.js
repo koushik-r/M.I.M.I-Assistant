@@ -1,11 +1,40 @@
 // Roaming behaviour, emotion engine, chat, alerts and play.
 import { createStage, createAnimator } from './avatar.js';
+import { createMusic } from './music.js';
 
 const api = window.companion;
 const $ = (id) => document.getElementById(id);
 const stageEl = $('pet'), bubble = $('bubble'), chat = $('chat'), panel = $('panel'), fx = $('fx');
 const stage = createStage($('canvas'));
 const animate = createAnimator(stage.avatar);
+
+/* ---------- music player: her dance follows the beat ---------- */
+const player = $('player');
+let playerOpen = false, lastTitle = '', dancePhase = 0, danceBeat = 0;
+const music = createMusic({ onChange: (st) => {
+  api.music.state(st);
+  $('pPlay').textContent = st.playing ? '⏸' : '▶';
+  $('now').textContent = st.title ? `♪ ${st.title}` : st.count ? 'Pick a song' : 'No songs yet';
+  if (st.index >= 0) $('pList').value = String(music.currentId ?? '');
+  if (st.playing && st.title !== lastTitle) { playerOpen = true; say(`♪ ${st.title}`, { typing: false, hold: 2500 }); }
+  lastTitle = st.title;
+} });
+function fillList(list) {
+  music.setTracks(list);
+  const sel = $('pList');
+  sel.textContent = '';
+  for (const t of list) { const o = document.createElement('option'); o.value = t.id; o.textContent = t.title; sel.append(o); }
+  if (music.title) sel.value = String(list.find((t) => t.title === music.title)?.id ?? '');
+}
+$('pAdd').onclick = () => api.music.add('files');
+$('pFolder').onclick = () => api.music.add('folder');
+$('pPrev').onclick = () => music.prev();
+$('pNext').onclick = () => music.next();
+$('pPlay').onclick = () => music.toggle();
+$('pClose').onclick = () => { playerOpen = false; player.hidden = true; };
+$('pList').onchange = (e) => music.playId(Number(e.target.value));
+$('pVol').value = music.volume;
+$('pVol').oninput = (e) => { music.setVolume(Number(e.target.value)); api.music.volume(Number(e.target.value)); };
 
 const BASE = { w: 270, h: 310 };
 const cfg = { name: 'Mimi', size: 1, roam: 'floor' };
@@ -284,6 +313,14 @@ function think(dt) {
     return;
   }
 
+  // music: stay put and dance (wakes her up, and she does not fall asleep while it plays)
+  if (music.playing) {
+    if (mode !== 'idle') setMode('idle', 1);
+    mood.energy = Math.max(mood.energy, 0.6); lastAttention = now;
+    if (now >= mood.until) feel('happy', 1);
+    return;
+  }
+
   // you stepped away from the PC
   if (idleSeconds > 180 && mode !== 'sleep' && !alertQueue.length) setMode('sleep', 1e9);
   if (mode === 'sleep') {
@@ -346,20 +383,23 @@ function frame(ts) {
     if (now - hoverSince > 1.5) { attention(); feel('love', 1.5); }
   } else hoverSince = 0;
 
+  const m = music.sample(dt);
+  dancePhase += dt * (4.5 + m.energy * 3.5); danceBeat = m.beat;
   think(dt);
   stepToy(dt);
 
   const emotion0 = now < mood.until ? mood.emotion : 'neutral';
   const pose = mode === 'idle' ? 'stand' : mode;
   const emotion = mode === 'sleep' ? 'asleep' : emotion0 === 'neutral' && mood.energy < 0.3 ? 'sleepy' : emotion0;
-  const gesture = now < mood.gUntil ? mood.gesture : null;
+  const dancing = music.playing && mode === 'idle';
+  const gesture = now < mood.gUntil ? mood.gesture : dancing ? 'dance' : null;
   const u = pxPerUnit();
   const lookable = cursor.x > -900 && mode !== 'sleep';
   const gaze = lookable
     ? { x: Math.max(-1, Math.min(1, (cursor.x - pet.x) / 500)), y: Math.max(-1, Math.min(1, (pet.y - 2.2 * u - cursor.y) / 400)) }
     : { x: 0, y: 0 };
   animate({
-    t: now, dt, pose, emotion, gesture, gestureT: now - mood.gStart, talking,
+    t: now, dt, pose, emotion, gesture, gestureT: now - mood.gStart, talking, dancePhase, beat: danceBeat, energy: m.energy,
     yaw: mode === 'walk' ? pet.yaw : 0, gaze: mode === 'walk' ? { x: 0, y: 0 } : gaze,
     swing: mode === 'held' ? Math.max(-0.5, Math.min(0.5, -pet.vx / 1500)) : 0,
   });
@@ -368,6 +408,7 @@ function frame(ts) {
 
   if (now > fxAt) {
     if (mode === 'sleep') { particle('Z', 'z'); fxAt = now + 1.1; }
+    else if (dancing) { particle(Math.random() < 0.5 ? '♪' : '♫', 'spark'); fxAt = now + 0.5 - m.energy * 0.25; }
     else if (emotion === 'love') { particle('♥', 'heart'); fxAt = now + 0.4; }
     else if (emotion === 'happy') { particle(Math.random() < 0.5 ? '✦' : '✧', 'spark'); fxAt = now + 0.45; }
     else if (emotion === 'angry') { particle('💢', 'anger'); fxAt = now + 0.9; }
@@ -388,11 +429,16 @@ function frame(ts) {
     const side = pet.x > innerWidth / 2 ? pet.x - 1.5 * u - panel.offsetWidth : pet.x + 1.5 * u;
     panel.style.transform = `translate(${side}px, ${Math.max(8, Math.min(innerHeight - panel.offsetHeight - 8, pet.y - panel.offsetHeight))}px)`;
   }
+  player.hidden = !playerOpen;
+  if (playerOpen) {
+    const side = pet.x > innerWidth / 2 ? pet.x - 1.5 * u - player.offsetWidth : pet.x + 1.5 * u;
+    player.style.transform = `translate(${Math.max(8, Math.min(innerWidth - player.offsetWidth - 8, side))}px, ${Math.max(8, Math.min(innerHeight - player.offsetHeight - 8, pet.y - player.offsetHeight - 20))}px)`;
+  }
   $('badge').style.transform = `translate(${pet.x + 0.8 * u}px, ${pet.y - 3.7 * u}px)`;
 
   // click-through everywhere except her and her UI
   const el = cursor.x > -900 ? document.elementFromPoint(cursor.x, cursor.y) : null;
-  const interactive = Boolean(drag || toy?.held || (el && el.closest('#hit, #chat, #panel, .toy, #bubble')));
+  const interactive = Boolean(drag || toy?.held || (el && el.closest('#hit, #chat, #panel, #player, .toy, #bubble')));
   if (interactive !== lastInteractive) { lastInteractive = interactive; api.interactive(interactive); }
 
   raf = requestAnimationFrame(frame);
@@ -401,11 +447,21 @@ function frame(ts) {
 /* ---------- messages from the main process ---------- */
 api.on('config', (c) => {
   Object.assign(cfg, c);
+  if (typeof c.volume === 'number') { music.setVolume(c.volume); $('pVol').value = c.volume; }
   resize(cfg.size || 1);
   $('text').placeholder = `Talk to ${cfg.name}…`;
 });
 api.on('cursor', (c) => { cursor.x = c.x; cursor.y = c.y; idleSeconds = c.idle; });
 api.on('alert', receive);
+api.on('music-list', (list) => { fillList(list); playerOpen = true; });
+api.on('music', ({ action, id }) => {
+  if (action === 'play') music.play();
+  else if (action === 'pause') music.pause();
+  else if (action === 'toggle') music.toggle();
+  else if (action === 'next') music.next();
+  else if (action === 'prev') music.prev();
+  else if (action === 'play-id') music.playId(id);
+});
 api.on('command', (cmd) => {
   attention();
   if (cmd === 'chat') toggleChat(true);
@@ -413,6 +469,7 @@ api.on('command', (cmd) => {
   else if (cmd === 'ball' || cmd === 'cookie') spawn(cmd);
   else if (cmd === 'sleep') { toy?.el.remove(); toy = null; setMode('sleep', 90); }
   else if (cmd === 'dance') { setMode('idle', 4); feel('happy', 4); act('dance', 3.5); }
+  else if (cmd === 'player') { playerOpen = !playerOpen; if (playerOpen) api.music.list().then(fillList); }
   else if (cmd === 'reset') { pet.x = innerWidth * 0.7; pet.y = floor(); setMode('idle', 3); }
 });
 api.on('power', (on) => {
@@ -426,4 +483,5 @@ api.on('power', (on) => {
 resize(1);
 pet.y = floor();
 raf = requestAnimationFrame(frame);
+api.music.list().then(fillList);
 api.ready().then(() => say(`Hi, I'm ${cfg.name}! Click me for card updates, double-click to chat.`, { hold: 4000 }));

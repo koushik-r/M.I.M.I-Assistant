@@ -7,3 +7,7 @@ companion/publish/
 companion/**/bin/
 companion/**/obj/
 mimi/node_modules/
+launcher/bin/
+launcher/obj/
+launcher/out/
+mimi/dist/

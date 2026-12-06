@@ -29,6 +29,7 @@ companion:                    # Mimi, the Electron app you provided (its own on/
   dir: "C:/ado-claude-dispatcher/mimi"
   port: 47800                 # the app's local endpoint (127.0.0.1 only)
 repos:                        # names must match what Claude prints on its "REPO:" line
+                              # (Mimi's Settings > Services can add, disable or re-point these; see dispatcher/services.py)
   Allstar.Core:               {kind: backend, path: "C:/Users/307323/source/repos/Allstar.Core"}
   Allstar.Billing:            {kind: backend, path: "C:/Users/307323/source/repos/Allstar.Billing"}
   Allstar.DocumentManagement: {kind: backend, path: "C:/Users/307323/source/repos/Allstar.DocumentManagement"}

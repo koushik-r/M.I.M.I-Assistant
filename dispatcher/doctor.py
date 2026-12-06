@@ -18,6 +18,15 @@ def run_doctor(cfg, online: bool = False) -> list:
     def add(level, msg):
         out.append((level, msg))
 
+    from . import services
+    rows, note = services.describe(cfg)
+    if note:
+        add("WARN", f"services: {note}")
+    for s in rows:
+        if s["problem"] and s["enabled"]:
+            add("WARN", f"service {s['name']} (from {s['source']}) is skipped: {s['problem']}")
+        elif not s["enabled"]:
+            add("OK", f"service {s['name']}: disabled in Settings")
     for r in cfg.repos.values():
         p = Path(r.path)
         if not (p / ".git").exists():

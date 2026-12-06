@@ -13,11 +13,6 @@ const PHASES = [
   { id: 'pushing', name: 'Pushing', hint: 'Pushing only this card\'s branch' },
 ];
 const phaseName = (id) => (PHASES.find((p) => p.id === id) || {}).name || '';
-const PRESETS = [5, 15, 30, 60, 120, 180, 300, 480, 720, 1440];
-const presetLabel = (m) => (m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
-$('pollSel').replaceChildren(...PRESETS.map((m) => { const o = document.createElement('option'); o.value = m; o.textContent = presetLabel(m); return o; }),
-  Object.assign(document.createElement('option'), { value: '', textContent: 'Custom' }));
-
 function el(tag, cls, text, title) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -278,10 +273,6 @@ function render(s) {
   else { pill.textContent = s.working ? 'working' : 'on'; pill.className = 'pill on'; }
 
   clocks(); // next / last poll are drawn by the 1-second clock below
-  if (s.pollMinutes && document.activeElement !== $('pollNum') && !$('pollSel').matches(':focus')) {
-    $('pollNum').value = s.pollMinutes;
-    $('pollSel').value = PRESETS.includes(s.pollMinutes) ? String(s.pollMinutes) : '';
-  }
   $('pollNow').disabled = !s.running || s.pollPending;
   $('pollNow').textContent = s.pollPending ? 'Polling…' : 'Poll Azure DevOps now';
   $('board').disabled = !s.adoUrl;
@@ -291,33 +282,10 @@ function render(s) {
   if (!(document.activeElement && document.activeElement.tagName === 'TEXTAREA')) renderTable(s);
   refreshMulti();
 
-  const manual = s.mode === 'manual';
-  $('mAuto').className = manual ? '' : 'sel'; $('mManual').className = manual ? 'sel' : '';
-  $('modeHelp').textContent = manual ? 'Manual: only cards you choose with "Work on this" are worked on.' : 'Auto: every queued card is worked on, Story first, then Bug, Defect, Issue.';
-  $('swDisp').className = 'sw' + (s.on ? ' on' : ''); $('swDisp').disabled = !s.running;
-  $('swComp').className = 'sw' + (s.companionOn ? ' on' : '');
-  const info = $('info'); info.replaceChildren();
-  for (const [k, v] of [['Azure DevOps project', s.adoUrl || '-'], ['Fetched states', (s.fetchStates || []).join(', ')],
-    ['Worked on', (s.workStates || []).join(', ')], ['Poll interval', s.pollMinutes ? s.pollMinutes + ' minutes' : '-'],
-    ['When a card needs you', s.onBlock === 'halt' ? 'stop the whole queue' : 'wait for you, others carry on']]) info.append(el('span', 'k', k), el('span', '', v));
 }
 
 async function tick() { try { render(await window.dispatcher.get()); } catch { /* window closing */ } }
-function tab(name) {
-  $('dash').hidden = name !== 'dash'; $('set').hidden = name !== 'set';
-  $('tabDash').className = name === 'dash' ? 'sel' : ''; $('tabSet').className = name === 'set' ? 'sel' : '';
-}
-$('tabDash').onclick = () => tab('dash'); $('tabSet').onclick = () => tab('set');
-$('mAuto').onclick = async () => { await window.dispatcher.setMode('auto'); tick(); };
-$('mManual').onclick = async () => { await window.dispatcher.setMode('manual'); tick(); };
-$('swDisp').onclick = async () => { if (cur) { await window.dispatcher.setOn(!cur.on); tick(); } };
-$('swComp').onclick = async () => { if (cur) { await window.dispatcher.setCompanion(!cur.companionOn); setTimeout(tick, 300); } };
-$('pollSel').onchange = () => { if ($('pollSel').value) $('pollNum').value = $('pollSel').value; };
-$('pollSave').onclick = async () => {
-  const ok = await window.dispatcher.setPollMinutes(Number($('pollNum').value));
-  $('pollSave').textContent = ok ? 'Saved' : 'Enter 1-1440';
-  setTimeout(() => { $('pollSave').textContent = 'Save'; tick(); }, 1500);
-};
+$('gear').onclick = () => window.dispatcher.openSettings();
 $('pollNow').onclick = async () => { $('pollNow').disabled = true; await window.dispatcher.pollNow(); tick(); };
 $('board').onclick = () => { if (cur && cur.adoUrl) window.dispatcher.open(`${cur.adoUrl}/_boards`); };
 $('q').oninput = () => cur && renderTable(cur);
