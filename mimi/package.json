@@ -25,6 +25,7 @@
     ],
     "files": [
       "*.js",
+      "*.css",
       "*.html",
       "config.example.json",
       "assets/**",

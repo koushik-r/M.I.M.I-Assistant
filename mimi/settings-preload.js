@@ -38,3 +38,9 @@ contextBridge.exposeInMainWorld('settings', {
     setCompanion: (on) => ipcRenderer.invoke('dispatcher:companion', on),
   },
 });
+// Theme and layout preferences (kept by the main process, shared by every window).
+contextBridge.exposeInMainWorld('uiPrefs', {
+  get: () => ipcRenderer.invoke('ui:get'),
+  set: (key, value) => ipcRenderer.invoke('ui:set', key, value),
+  onChange: (fn) => ipcRenderer.on('ui', (_e, p) => fn(p)),
+});

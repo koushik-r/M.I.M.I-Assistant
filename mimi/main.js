@@ -7,6 +7,7 @@ const { createServer } = require('./server');
 const { createStore } = require('./store');
 const { createDispatcher, menuItem, details } = require('./dispatcher');
 const { createLibrary } = require('./library');
+const { createYtCache } = require('./ytcache');
 const webmusic = require('./webmusic');
 const { createDispConfig } = require('./dispcfg');
 const { createAzure } = require('./azure');
@@ -16,7 +17,7 @@ const { createRunner } = require('./runner');
 protocol.registerSchemesAsPrivileged([{ scheme: 'mimi-music', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 const defaults = require('./config.example.json');
-let win, tray, config, store, dispatcher, cursorTimer, library, dispcfg, azure, runner, rendererReady = false;
+let ytcache, win, tray, config, store, dispatcher, cursorTimer, library, dispcfg, azure, runner, rendererReady = false;
 let musicState = { playing: false, title: '', count: 0 };
 let eventsFile = '';
 
@@ -32,7 +33,32 @@ function loadConfig() {
 }
 
 const send = (channel, data) => { if (rendererReady && !win.isDestroyed()) win.webContents.send(channel, data); };
-const prefs = () => ({ name: config.name, size: store.state.size, roam: store.state.roam, volume: store.state.volume ?? 0.7 });
+const prefs = () => ({ name: config.name, size: store.state.size, roam: store.state.roam, volume: store.state.volume ?? 0.7, theme: uiPrefs().theme, port: config.port });
+
+// ---------- Work Manager look: theme and layout, shared by every window and remembered in state.json ----------
+const THEME_IDS = ['graphite', 'arctic', 'forest', 'plum'];
+const THEME_BG = { graphite: '#101719', arctic: '#eef3f5', forest: '#101a15', plum: '#17131f' };   // window colour before the page paints
+const uiPrefs = () => {
+  const st = store ? store.state : {};
+  const w = Number(st.workWidth);
+  return {
+    theme: THEME_IDS.includes(st.theme) ? st.theme : 'graphite',
+    view: st.view === 'collage' ? 'collage' : 'focus',
+    service: st.service === 'music' ? 'music' : 'work',
+    position: st.position === 'right' ? 'right' : 'left',
+    workWidth: Number.isInteger(w) && w >= 35 && w <= 65 ? w : 55,
+  };
+};
+const pushUi = () => {
+  const p = uiPrefs();
+  if (statusWin && !statusWin.isDestroyed()) statusWin.webContents.send('ui', p);
+  if (settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('ui', p);
+};
+function paintWindows() {
+  const bg = THEME_BG[uiPrefs().theme];
+  if (statusWin && !statusWin.isDestroyed()) statusWin.setBackgroundColor(bg);
+  if (settingsView && !settingsView.webContents.isDestroyed()) settingsView.setBackgroundColor(bg);
+}
 
 function startCursor() {
   clearInterval(cursorTimer);
@@ -80,13 +106,14 @@ function setPref(key, value) {
   send('config', prefs());
   buildTray();
   pushSettings();
+  pushUi();
 }
 
 function template() {
   const roam = [['floor', 'Walk along the bottom'], ['anywhere', 'Roam the whole screen'], ['follow', 'Follow my mouse'], ['stay', 'Stay put']];
   return [
     { label: store.state.on ? 'Turn off' : 'Turn on', click: () => setPower(!store.state.on) },
-    { label: 'Dispatcher…', click: openStatus },   // shows the cards, or "configure" when not set up; its ⚙ (top right) opens Settings
+    { label: 'Work Manager…', click: openStatus },   // shows the cards, or "configure" when not set up; its ⚙ (top right) opens Settings
     { type: 'separator' },
     { label: 'Throw a ball', click: () => command('ball') },
     { label: 'Give a cookie', click: () => command('cookie') },
@@ -96,7 +123,7 @@ function template() {
       { label: 'Previous', click: () => musicCommand('prev') },
       { label: 'Next', click: () => musicCommand('next') },
       { type: 'separator' },
-      { label: 'Find music…', click: () => openSettings('music') },
+      { label: 'Find music…', click: showMusic },
       { label: 'Show player', click: () => command('player') },
       { label: 'Clear playlist', click: () => { library.clear(); sendMusicList(); } },
     ] },
@@ -113,7 +140,7 @@ let statusWin;
 function openStatus() {
   if (statusWin && !statusWin.isDestroyed()) { statusWin.show(); statusWin.focus(); return; }
   statusWin = new BrowserWindow({
-    width: 1180, height: 760, title: 'Dispatcher', autoHideMenuBar: true, backgroundColor: '#fffaf8',
+    width: 1360, height: 860, minWidth: 880, minHeight: 600, title: 'Work Manager', autoHideMenuBar: true, backgroundColor: THEME_BG[uiPrefs().theme],
     webPreferences: { preload: path.join(__dirname, 'status-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   statusWin.setMenuBarVisibility(false);
@@ -129,6 +156,12 @@ const live = (w) => w && !w.isDestroyed();
 const viewLive = () => settingsView && !settingsView.webContents.isDestroyed();
 const fromSettings = (e) => viewLive() && e.sender === settingsView.webContents;
 const pushSettings = () => { if (viewLive()) settingsView.webContents.send('changed'); };
+const pushStatus = () => { if (live(statusWin)) statusWin.webContents.send('refresh'); };
+function showMusic() {          // the Music service lives in the Work Manager window
+  closeSettings();
+  openStatus();
+  if (uiPrefs().view !== 'collage') setPref('service', 'music');
+}
 const fitSettings = () => { if (viewLive() && live(statusWin)) { const b = statusWin.getContentBounds(); settingsView.setBounds({ x: 0, y: 0, width: b.width, height: b.height }); } };
 function closeSettings() {
   if (!viewLive()) return;
@@ -141,7 +174,7 @@ function openSettings(tab) {
   openStatus();
   if (viewLive()) { if (tab) settingsView.webContents.send('tab', tab); return; }
   settingsView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  settingsView.setBackgroundColor('#05080f');
+  settingsView.setBackgroundColor(THEME_BG[uiPrefs().theme]);
   statusWin.contentView.addChildView(settingsView);
   fitSettings();
   settingsView.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -150,10 +183,14 @@ function openSettings(tab) {
 }
 const fromStatus = (e) => (live(statusWin) && e.sender === statusWin.webContents) || fromSettings(e);
 ipcMain.handle('settings:close', (e) => { if (fromSettings(e)) closeSettings(); });
-ipcMain.handle('settings:open', (e, tab) => { if (fromStatus(e) || fromWindow(e)) openSettings(tab === 'music' || tab === 'dispatcher' ? tab : undefined); });
+ipcMain.handle('settings:open', (e, tab) => {
+  const ok = ['general', 'dispatcher', 'music'].includes(tab) ? tab : undefined;
+  if (fromStatus(e)) openSettings(ok);                                   // from the Work Manager window: the settings screen itself
+  else if (fromWindow(e)) { if (tab === 'music') showMusic(); else openSettings(ok); }   // from the pet: "find music" opens the Music service
+});
 
 // Per-user config.json (in %APPDATA%\Mimi). Most fields apply at once; port and eventsFile need a restart.
-const CONFIG_KEYS = ['name', 'hotkey', 'port', 'startState', 'backendUrl', 'backendTokenEnv', 'eventsFile', 'jamendoClientId', 'autoStartDispatcher'];
+const CONFIG_KEYS = ['name', 'hotkey', 'port', 'startState', 'backendUrl', 'backendTokenEnv', 'eventsFile', 'youtubeApiKey', 'autoStartDispatcher'];
 const publicConfig = () => Object.fromEntries(CONFIG_KEYS.map((k) => [k, config[k] ?? defaults[k] ?? '']));
 function validate(c) {
   const out = {}, str = (k, max) => { if (typeof c[k] !== 'string' || c[k].length > max) throw new Error(`${k} is not valid`); return c[k].trim(); };
@@ -167,8 +204,8 @@ function validate(c) {
   out.backendTokenEnv = str('backendTokenEnv', 100);
   if (out.backendTokenEnv && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(out.backendTokenEnv)) throw new Error('Token variable name may only use letters, digits and _');
   out.eventsFile = str('eventsFile', 500);
-  out.jamendoClientId = typeof c.jamendoClientId === 'string' ? c.jamendoClientId.trim() : '';
-  if (!/^[A-Za-z0-9]{0,64}$/.test(out.jamendoClientId)) throw new Error('Jamendo client ID may only use letters and digits');
+  out.youtubeApiKey = typeof c.youtubeApiKey === 'string' ? c.youtubeApiKey.trim() : '';
+  if (!/^[A-Za-z0-9_-]{0,80}$/.test(out.youtubeApiKey)) throw new Error('YouTube API key may only use letters, digits, - and _');
   out.autoStartDispatcher = c.autoStartDispatcher !== false;
   return out;
 }
@@ -269,6 +306,17 @@ for (const action of ['start', 'stop', 'restart']) {
 }
 ipcMain.handle('az:login', (e) => { if (fromSettings(e)) azure.azLogin(); return !!fromSettings(e); });
 ipcMain.handle('az:status', (e) => (fromSettings(e) ? azure.azStatus() : null));
+ipcMain.handle('ui:get', (e) => (fromStatus(e) ? uiPrefs() : null));
+ipcMain.handle('ui:set', (e, key, value) => {
+  if (!fromStatus(e)) return false;
+  const ok = (key === 'theme' && THEME_IDS.includes(value)) || (key === 'view' && ['focus', 'collage'].includes(value))
+    || (key === 'service' && ['work', 'music'].includes(value)) || (key === 'position' && ['left', 'right'].includes(value))
+    || (key === 'workWidth' && Number.isInteger(value) && value >= 35 && value <= 65 && value % 5 === 0);
+  if (!ok) return false;
+  setPref(key, value);
+  if (key === 'theme') paintWindows();
+  return true;
+});
 ipcMain.handle('settings:folder', async (e, title) => {
   if (!fromSettings(e)) return null;
   const r = await dialog.showOpenDialog({ title: String(title || 'Pick a folder').slice(0, 80), properties: ['openDirectory', 'createDirectory'] });
@@ -366,7 +414,7 @@ ipcMain.handle('dispatcher:approve', (e, number, on) => { if (fromStatus(e) && d
 ipcMain.handle('dispatcher:answer', (e, number, text) => (fromStatus(e) && dispatcher ? dispatcher.answer(number, text) : false));
 
 // ---------- music (the user's own files) ----------
-const sendMusicList = () => { send('music-list', library.tracks()); pushSettings(); };
+const sendMusicList = () => { send('music-list', library.tracks()); pushSettings(); pushStatus(); };
 function musicCommand(action, id) {
   if (!store.state.on) { if (!['play', 'toggle', 'play-id'].includes(action)) return; setPower(true); }
   send('music', { action, id });
@@ -410,17 +458,24 @@ ipcMain.on('read', (e) => { if (fromWindow(e)) store.markRead(); });
 ipcMain.handle('music:list', (e) => (fromWindow(e) ? library.tracks() : []));
 // Web search results wait here under a random id, so the window can only add what a search really returned.
 const found = new Map();
-ipcMain.handle('music:languages', (e) => (fromSettings(e) ? webmusic.languageList() : []));
+ipcMain.handle('music:get', (e) => (fromStatus(e) ? { tracks: library.tracks(), state: musicState, volume: store.state.volume ?? 0.7, youtubeSet: !!(config.youtubeApiKey || process.env.YOUTUBE_API_KEY) } : null));
+ipcMain.handle('music:setvolume', (e, v) => { if (fromStatus(e) && typeof v === 'number' && v >= 0 && v <= 1) setPref('volume', v); });
+ipcMain.handle('music:languages', (e) => (fromStatus(e) ? webmusic.languageList() : []));
 ipcMain.handle('music:search', async (e, source, query, language) => {
-  if (!fromSettings(e)) return { ok: false, error: 'not allowed' };
+  if (!fromStatus(e)) return { ok: false, error: 'not allowed' };
   try {
-    const results = await webmusic.search(source, query, { clientId: config.jamendoClientId, language: typeof language === 'string' ? language : '' });
+    const lang = typeof language === 'string' ? language : '';
+    let results = source === 'youtube' ? ytcache.get(query, lang) : null, cached = !!results;   // cache first: no quota used for a repeat search
+    if (!results) {
+      results = await webmusic.search(source, query, { youtubeKey: config.youtubeApiKey || process.env.YOUTUBE_API_KEY || '', language: lang });
+      if (source === 'youtube') ytcache.set(query, lang, results);
+    }
     found.clear();
-    return { ok: true, results: results.map((r) => { const rid = crypto.randomUUID(); found.set(rid, r); return { rid, title: r.title, artist: r.artist, source: r.source, duration: r.duration || 0 }; }) };
+    return { ok: true, cached, results: results.map((r) => { const rid = crypto.randomUUID(); found.set(rid, r); return { rid, title: r.title, artist: r.artist, source: r.source, duration: r.duration || 0 }; }) };
   } catch (err) { return { ok: false, error: err.message }; }
 });
 ipcMain.handle('music:add', (e, rid, play) => {
-  if (!fromSettings(e)) return { ok: false, error: 'not allowed' };
+  if (!fromStatus(e)) return { ok: false, error: 'not allowed' };
   const r = found.get(rid);
   if (!r) return { ok: false, error: 'That result expired. Search again.' };
   try {
@@ -435,11 +490,12 @@ ipcMain.on('music:state', (e, s) => {
   musicState = { playing: !!s.playing, title: String(s.title || '').slice(0, 200), count: Number(s.count) || 0 };
   buildTray();
   pushSettings();
+  pushStatus();
 });
-ipcMain.handle('music:remove', (e, id) => { if (fromSettings(e)) { library.remove(Number(id)); sendMusicList(); } });
-ipcMain.handle('music:clear', (e) => { if (fromSettings(e)) { library.clear(); sendMusicList(); } });
-ipcMain.handle('music:play', (e, id) => { if (fromSettings(e)) musicCommand('play-id', Number(id)); });
-ipcMain.handle('music:cmd', (e, action) => { if (fromSettings(e) && ['toggle', 'prev', 'next'].includes(action)) musicCommand(action); });
+ipcMain.handle('music:remove', (e, id) => { if (fromStatus(e)) { library.remove(Number(id)); sendMusicList(); } });
+ipcMain.handle('music:clear', (e) => { if (fromStatus(e)) { library.clear(); sendMusicList(); } });
+ipcMain.handle('music:play', (e, id) => { if (fromStatus(e)) musicCommand('play-id', Number(id)); });
+ipcMain.handle('music:cmd', (e, action) => { if (fromStatus(e) && ['toggle', 'prev', 'next'].includes(action)) musicCommand(action); });
 ipcMain.on('music:volume', (e, v) => { if (fromWindow(e) && typeof v === 'number' && v >= 0 && v <= 1) setPref('volume', v); });
 
 if (!app.requestSingleInstanceLock()) {
@@ -451,12 +507,13 @@ if (!app.requestSingleInstanceLock()) {
     if (config.startState === 'on') store.state.on = true;
     if (config.startState === 'off') store.state.on = false;
     library = createLibrary(store);
+    ytcache = createYtCache(path.join(app.getPath('userData'), 'youtube-cache.json'));
     protocol.handle('mimi-music', async (req) => {
       const url = webmusic.safeStreamUrl(library.urlOf(Number(new URL(req.url).pathname.slice(1))));
       if (!url) return new Response('not found', { status: 404 });
       try {
         const range = req.headers.get('range');
-        // Audius hands the song out from one of its own servers via a redirect. Electron's manual-redirect mode does not
+        // A stream host may redirect. Electron's manual-redirect mode does not
         // give us the Location header, so follow it and refuse to pass anything on if it ended up somewhere unsafe.
         const res = await net.fetch(url, range ? { headers: { range } } : undefined);
         if (!webmusic.safeStreamUrl(res.url || url)) { try { await res.body?.cancel(); } catch { /* closing anyway */ } return new Response('blocked redirect', { status: 502 }); }

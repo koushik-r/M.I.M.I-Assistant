@@ -11,7 +11,7 @@ const animate = createAnimator(stage.avatar);
 /* ---------- music player: her dance follows the beat ---------- */
 const player = $('player');
 let playerOpen = false, lastTitle = '', dancePhase = 0, danceBeat = 0;
-const music = createMusic({ onChange: (st) => {
+const music = createMusic({ getPort: () => cfg.port || 47800, onChange: (st) => {
   api.music.state(st);
   $('pPlay').textContent = st.playing ? '⏸' : '▶';
   $('now').textContent = st.title ? `♪ ${st.title}` : st.count ? 'Pick a song' : 'No songs yet';
@@ -447,6 +447,7 @@ function frame(ts) {
 /* ---------- messages from the main process ---------- */
 api.on('config', (c) => {
   Object.assign(cfg, c);
+  if (c.theme && window.applyTheme) window.applyTheme(c.theme);
   if (typeof c.volume === 'number') { music.setVolume(c.volume); $('pVol').value = c.volume; }
   resize(cfg.size || 1);
   $('text').placeholder = `Talk to ${cfg.name}…`;

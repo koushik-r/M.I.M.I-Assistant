@@ -1,10 +1,12 @@
 <!doctype html>
-<html>
+<html data-theme="graphite">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src mimi-music:; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src mimi-music:; frame-src http://127.0.0.1:*; style-src 'self' 'unsafe-inline'">
   <title>Companion</title>
+  <link rel="stylesheet" href="../theme.css">
   <link rel="stylesheet" href="styles.css">
+  <script src="../theme.js"></script>
 </head>
 <body>
   <div id="pet"><canvas id="canvas"></canvas></div>
@@ -23,6 +25,7 @@
   </section>
   <section id="player" hidden>
     <div class="row"><b id="now">No songs yet</b><span><button id="pGear" type="button" title="Settings" aria-label="Settings">⚙</button> <button id="pClose" type="button" title="Hide (music keeps playing)">✕</button></span></div>
+    <div id="ytbox" hidden></div>
     <select id="pList" title="Pick a song"></select>
     <div class="row">
       <button id="pFind" type="button" title="Find music on the web">🔎</button>

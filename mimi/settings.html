@@ -1,70 +1,113 @@
 <!doctype html>
-<html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<html lang="en" data-theme="graphite"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Settings</title>
+<link rel="stylesheet" href="theme.css">
+<script src="theme.js"></script>
 <style>
-  :root{color-scheme:dark}
-  *{box-sizing:border-box}
-  body{font:14px Segoe UI,system-ui,sans-serif;margin:0;padding:18px 22px;background:#05080f;color:#dbe7ff}
-  header{display:flex;align-items:center;gap:12px}
-  header h1{font-size:18px;margin:0;color:#6cb4ff;flex:1}
-  nav{display:flex;gap:4px;border-bottom:1px solid #1c2c4d;margin:10px 0 16px}
-  nav button{background:none;color:#7d8fb3;border-radius:8px 8px 0 0;padding:8px 18px;font-size:13px}
-  nav button.sel{color:#6cb4ff;background:#0c1424;border-bottom:2px solid #1f7ae0}
-  nav button:hover:not(.sel){background:#0c1424;color:#9fd0ff}
-  button{padding:6px 14px;border:0;border-radius:8px;background:#1f7ae0;color:#fff;font-size:13px;cursor:pointer}
-  button:hover:not(:disabled){background:#3b8fee}
-  button:disabled{background:#232c40;color:#66738f;cursor:default}
-  button.ghost{background:#0c1424;border:1px solid #1c2c4d;color:#9fd0ff}
-  button.ghost:hover:not(:disabled){background:#14233f;border-color:#2c4a80;color:#cfe6ff}
-  button.danger{background:#a62b3b}button.danger:hover:not(:disabled){background:#c23a4c}
-  button.small{padding:2px 9px;font-size:11px}
-  .sub{color:#7d8fb3;font-size:12px}
-  h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#7d8fb3;margin:16px 0 6px;font-weight:600}
-  .card{background:#0c1424;border:1px solid #1c2c4d;border-radius:12px;padding:6px 18px;margin-bottom:14px;max-width:780px}
-  .set{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid #121d36}
+  /* settings-only pieces; colours and layout tokens come from theme.css */
+  body{padding:0}
+  .sub{color:var(--muted);font-size:12px}
+  h2.eyebrow,h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:18px 0 8px;font-weight:700}
+  .settings-head h2{font-size:24px;letter-spacing:-.3px;text-transform:none;color:var(--text);margin:0}
+  button{padding:7px 14px;border:1px solid var(--border2);border-radius:9px;background:var(--panel2);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+  button:hover:not(:disabled){border-color:var(--accent);transform:translateY(-1px)}
+  button:disabled{opacity:.45;cursor:default;transform:none}
+  button.ghost{background:transparent;border-color:var(--border);color:var(--muted)}
+  button.ghost:hover:not(:disabled){color:var(--text);border-color:var(--border2)}
+  button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+  button.danger:hover:not(:disabled){background:var(--danger-hover);border-color:var(--danger-hover)}
+  button.small{padding:3px 10px;font-size:11px;border-radius:8px}
+  button.primary{background:var(--accent-strong);border-color:var(--accent);color:#fff}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:15px;box-shadow:var(--shadow);padding:6px 18px;margin-bottom:14px}
+  .set{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
   .set:last-child{border-bottom:0}
-  .set .txt{flex:1}.set .txt b{display:block;font-size:14px}.set .txt span{color:#7d8fb3;font-size:12px}
-  input[type=text],input[type=number],select{background:#080d18;border:1px solid #1c2c4d;border-radius:8px;color:#dbe7ff;padding:6px 8px;font-size:13px}
-  input.wide{width:300px}input.num2{width:90px}
-  .sw{position:relative;width:46px;height:26px;border-radius:13px;background:#2a3550;border:0;padding:0;cursor:pointer;flex:none}
-  .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
-  .sw.on{background:#1f7ae0}.sw.on::after{left:23px}
-  .sw:disabled{opacity:.45}
-  .seg{display:flex;border:1px solid #1c2c4d;border-radius:9px;overflow:hidden;flex:none}
-  .seg button{border-radius:0;background:#080d18;color:#7d8fb3;padding:6px 16px}
-  .seg button.sel{background:#1f7ae0;color:#fff}
+  .set .txt{flex:1;min-width:220px}.set .txt b{display:block;font-size:14px}.set .txt span{color:var(--muted);font-size:12px}
+  input.wide{width:300px;max-width:100%}input.num2{width:90px}input.mid{width:200px}
+  .sw{position:relative;width:46px;height:26px;border-radius:13px;background:var(--panel3);border:1px solid var(--border2);padding:0;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 3px #0005}
+  .sw.on{background:var(--accent-strong);border-color:var(--accent)}.sw.on::after{left:22px}
+  .sw:hover:not(:disabled){transform:none}
+  .seg{display:flex;gap:4px;padding:3px;background:var(--field);border:1px solid var(--border);border-radius:9px;flex:none}
+  .seg button{border:0;background:transparent;color:var(--muted);padding:6px 16px;border-radius:7px}
+  .seg button:hover:not(:disabled){transform:none;color:var(--text)}
+  .seg button.sel{background:var(--accent-strong);color:#fff}
   .info{display:grid;grid-template-columns:200px 1fr;gap:8px 12px;padding:14px 0;font-size:13px}
-  .info .k{color:#7d8fb3}
+  .info .k{color:var(--muted)}
   .bar{display:flex;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
-  .msg{font-size:12.5px;margin-left:8px}.msg.ok{color:#6fe0a8}.msg.err{color:#ff8a98}.msg.warn{color:#ffb866}
-  .tracks{max-width:780px;max-height:360px;overflow:auto;border:1px solid #1c2c4d;border-radius:10px;background:#080d18}
-  .track{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid #121d36}
-  .track:first-child{border-top:0}
-  .track.now{background:#0a1526;color:#6cb4ff}
-  .track .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .bar .sp{flex:1}
-  .banner{background:#2c2410;border:1px solid #5c4a1c;color:#f0c674;border-radius:10px;padding:10px 14px;margin:0 0 14px;max-width:780px;font-size:13px}
-  .banner.ok{background:#0f2e22;border-color:#1c5a40;color:#6fe0a8}
-  input.mid{width:200px}
-  .check{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid #121d36}.check:first-child{border-top:0}.check .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .tag{font-size:11px;color:#7d8fb3;margin-left:6px}
-  .svc{padding:12px 0;border-bottom:1px solid #121d36;display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}
+  .msg{font-size:12.5px;margin-left:8px}.msg.ok{color:var(--ok-fg)}.msg.err{color:var(--bad-fg)}.msg.warn{color:var(--warn-fg)}
+  .banner{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-fg);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-size:13px}
+  .banner.ok{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-fg)}
+  .check{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)}.check:first-child{border-top:0}.check .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag{font-size:11px;color:var(--muted);margin-left:6px}
+  .svc{padding:12px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}
   .svc:last-child{border-bottom:0}
   .svc .name{font-weight:600;font-size:14px}
   .svc .row{display:flex;gap:8px;align-items:center;grid-column:1 / -1}
   .svc input.path{flex:1}
-  .chip{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11px;border:1px solid #1d3d6e;background:#10223f;color:#7fb6ff;margin-left:8px;font-weight:400}
-  .chip.bad{background:#3a1520;color:#ff8a98;border-color:#7a2a3a}.chip.off{background:#161d2e;color:#8aa0c8;border-color:#2a3550}
-  .chip.ok{background:#0f2e22;color:#6fe0a8;border-color:#1c5a40}
-  .empty{padding:22px;text-align:center;color:#7d8fb3}
-  [hidden]{display:none !important}
+  .chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:10px;font-weight:700;border:1px solid var(--accent-strong);background:var(--accent-soft);color:var(--accent);margin-left:8px}
+  .chip.bad{background:var(--bad-bg);color:var(--bad-fg);border-color:var(--bad-bd)}.chip.off{background:var(--panel3);color:var(--muted);border-color:var(--border2)}
+  .chip.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bd)}
+  .empty{padding:22px;text-align:center;color:var(--muted)}
+  details#appSettings summary{cursor:pointer;color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;padding:8px 0}
+  details#appSettings summary:hover{color:var(--text)}
+  .settings-screen{max-width:1000px}
+  .settings-tabs .service-tab{justify-content:center;text-align:center}
 </style></head>
 <body>
-  <header><button id="back" class="ghost" title="Back to the dashboard">← Back</button><h1>⚙ Settings</h1><span class="sub" id="where"></span></header>
-  <nav><button id="tabDispatcher" class="sel">Dispatcher</button><button id="tabMusic">Music</button></nav>
+<div class="app settings-screen">
+  <div class="settings-head">
+    <div><h2>Settings</h2><div class="muted" style="font-size:12px">Work Manager configuration <span id="where"></span></div></div>
+    <button id="back" class="btn icon secondary" title="Back to the dashboard" aria-label="Close settings" style="width:40px;height:40px;padding:0;font-size:18px">×</button>
+  </div>
+  <nav class="service-tabs settings-tabs"><button id="tabGeneral" class="service-tab active">General</button><button id="tabDispatcher" class="service-tab">Dispatcher</button><button id="tabMusic" class="service-tab">Music</button></nav>
 
-  <section id="dispatcher">
+  <section id="general">
+    <div class="settings-grid">
+      <section class="panel settings-card appearance-card" style="grid-column:1/-1">
+        <h3>Appearance</h3>
+        <div class="tiny">Choose a workspace color theme. Your choice applies immediately in every window and is remembered.</div>
+        <div class="theme-options" id="themeOptions"></div>
+      </section>
+      <section class="panel settings-card">
+        <h3>General preferences</h3>
+        <div class="setting-row"><label for="defView">Default workspace view</label><select class="field" id="defView"><option value="focus">Focus view</option><option value="collage">Collage view</option></select></div>
+        <div class="setting-row"><label for="defService">Default service</label><select class="field" id="defService"><option value="work">Work Manager</option><option value="music">Music</option></select></div>
+        <p class="tiny">The window opens the way you last left it.</p>
+      </section>
+      <section class="panel settings-card">
+        <h3>Collage preferences</h3>
+        <div class="setting-row"><label>Work Manager position</label><div class="segmented" id="posSeg" style="display:inline-flex"><button data-v="left">Left</button><button data-v="right">Right</button></div></div>
+        <div class="setting-row"><label>Work Manager panel width: <b id="wLabel">55%</b></label><input id="wRange" type="range" min="35" max="65" step="5" style="width:100%"></div>
+        <p class="tiny">Both services retain at least 35% of the available collage width.</p>
+      </section>
+    </div>
+  <details id="appSettings" style="margin-top:16px">
+    <summary>Mimi app settings (name, hotkey, size, connections)</summary>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Name</b><span>What she is called in the tray and in chat.</span></div><input id="name" type="text" maxlength="40"></div>
+      <div class="set"><div class="txt"><b>Hotkey</b><span>Turns her on and off, e.g. Control+I or F8. Leave empty for none.</span></div><input id="hotkey" type="text" maxlength="40"></div>
+      <div class="set"><div class="txt"><b>When the app starts</b><span>Last state, always on, or always off.</span></div>
+        <select id="startState"><option value="last">Same as last time</option><option value="on">On</option><option value="off">Off</option></select></div>
+      <div class="set"><div class="txt"><b>Size</b><span>Applies at once.</span></div>
+        <div class="seg" id="size"><button data-v="0.7">Small</button><button data-v="1">Medium</button><button data-v="1.35">Large</button></div></div>
+      <div class="set"><div class="txt"><b>Movement</b><span>Applies at once.</span></div>
+        <select id="roam"><option value="floor">Walk along the bottom</option><option value="anywhere">Roam the whole screen</option><option value="follow">Follow my mouse</option><option value="stay">Stay put</option></select></div>
+    </div>
+    <h2>Connections</h2>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Assistant URL</b><span>Her chat brain. Empty uses a few built-in offline replies.</span></div><input id="backendUrl" class="wide" type="text" placeholder="https://…"></div>
+      <div class="set"><div class="txt"><b>Token variable</b><span>Name of the environment variable holding its token (never the token itself).</span></div><input id="backendTokenEnv" class="wide" type="text"></div>
+      <div class="set"><div class="txt"><b>Events file</b><span>Where the dispatcher writes card alerts. Leave empty to use the dispatcher's data folder (recommended). Restart needed.</span></div><input id="eventsFile" class="wide" type="text" placeholder="(automatic)"></div>
+      <div class="set"><div class="txt"><b>Local port</b><span>Where the dispatcher talks to her (1024-65535). Restart needed.</span></div><input id="port" class="num2" type="number" min="1024" max="65535"></div>
+    </div>
+    <div class="bar"><button id="saveGeneral">Save</button><span id="saveMsg" class="msg"></span></div>
+    <div class="sub">These are saved for your Windows user only, in <span id="file"></span>.</div>
+  </details>
+  </section>
+
+  <section id="dispatcher" hidden>
     <div id="dispStatus" class="banner" hidden></div>
     <div class="card">
       <div class="set"><div class="txt"><b>Dispatcher</b><span id="runHelp"></span></div>
@@ -91,7 +134,7 @@
     <h2>Repos</h2>
     <div id="noSvc" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a dispatcher</b><span>Open Mimi app settings below and clear the Events file, then restart.</span></div></div></div>
     <div id="svcBody">
-      <div class="sub" style="max-width:780px;margin-bottom:10px">One block per service (repo) the dispatcher works in. Press <b>Save dispatcher settings</b> to apply; the dispatcher then picks changes up within 30 seconds, no restart. Services listed in <b>config.yaml</b> can be disabled or re-pointed here; ones you add are kept in <span id="svcFile"></span>.</div>
+      <div class="sub" style="margin-bottom:10px">One block per service (repo) the dispatcher works in. Press <b>Save dispatcher settings</b> to apply; the dispatcher then picks changes up within 30 seconds, no restart. Services listed in <b>config.yaml</b> can be disabled or re-pointed here; ones you add are kept in <span id="svcFile"></span>.</div>
       <div class="card" id="svcFound" hidden></div>
       <div class="card" id="svcList"></div>
       <div class="bar"><button id="svcScan">Add repos from a folder…</button><button id="svcAdd" class="ghost">Add one repo…</button><span id="svcMsg" class="msg"></span></div>
@@ -107,7 +150,7 @@
       <div class="set"><div class="txt"><b>Card timeout</b><span>Minutes before a running card is given up on.</span></div><input id="d_cardTimeout" class="num2" type="number" min="1" max="1440"><span class="sub">min</span></div>
     </div>
     <div class="bar"><button id="dSave">Save dispatcher settings</button><span id="dMsg" class="msg"></span></div>
-    <div class="sub" style="max-width:780px;margin-bottom:14px">Saved for your Windows user in <span id="dFile"></span>. The dispatcher reads these when it starts (the poll interval and services apply live), so press <b>Restart</b> above after changing them.</div>
+    <div class="sub" style="margin-bottom:14px">Saved for your Windows user in <span id="dFile"></span>. The dispatcher reads these when it starts (the poll interval and services apply live), so press <b>Restart</b> above after changing them.</div>
     <h2>Running dispatcher</h2>
     <div id="noDisp" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a dispatcher</b><span>Open Mimi app settings below and clear the Events file, then restart.</span></div></div></div>
     <div id="dispBody">
@@ -128,47 +171,23 @@
   </section>
 
   <section id="music" hidden>
-    <div class="card">
-      <div class="set"><div class="txt"><b id="now">Nothing playing</b><span id="count"></span></div>
-        <button class="ghost" id="mPrev">⏮</button><button id="mPlay">▶</button><button class="ghost" id="mNext">⏭</button></div>
-      <div class="set"><div class="txt"><b>Volume</b><span>Saved for you and shared with the player beside her.</span></div>
-        <input id="vol" type="range" min="0" max="1" step="0.05"></div>
+    <div class="settings-grid">
+      <section class="panel settings-card">
+        <h3>Music provider</h3>
+        <div class="tiny">Search for songs and manage your playlist in the <b>Music</b> service of the main window. Songs come from YouTube.</div>
+        <div class="setting-row"><label for="ytKey">YouTube API key</label><input class="field" id="ytKey" type="password" autocomplete="off" placeholder="AIza…"></div>
+        <div class="bar" style="margin-top:10px"><button id="ytSave" class="primary">Save key</button><span id="ymsg" class="msg"></span></div>
+        <p class="tiny">Free. In Google Cloud Console create a project, enable <b>YouTube Data API v3</b>, then Credentials &rarr; Create credentials &rarr; API key. The free quota allows about 100 searches a day; repeat searches are saved and cost nothing. You can also set the <code>YOUTUBE_API_KEY</code> environment variable instead. YouTube songs play in YouTube's own player, so its ads can appear.</p>
+      </section>
+      <section class="panel settings-card">
+        <h3>Playback</h3>
+        <div class="setting-row"><label for="vol">Volume (shared with the player beside her)</label><input id="vol" type="range" min="0" max="1" step="0.05" style="width:100%"></div>
+        <p class="tiny">Songs are streamed from the web while they play; nothing is downloaded to disk. Only what you type in the search box is sent.</p>
+        <div class="bar" style="margin-top:10px"><button id="openMusic">Open the Music service</button></div>
+      </section>
     </div>
-    <h2>Find music on the web</h2>
-    <div class="card" style="padding-bottom:12px">
-      <div class="bar" style="padding-top:12px"><select id="msrc"><option value="audius">Audius (no key)</option><option value="jamendo">Jamendo (free key)</option></select>
-        <select id="mlang"><option value="">Any language</option></select>
-        <input id="mq" class="wide" type="text" maxlength="80" placeholder="A song, artist or mix…"><button id="msearch">Search</button><button id="mtrend" class="ghost">Trending</button><span id="mmsg" class="msg"></span></div>
-      <div class="set" id="jamRow" hidden><div class="txt"><b>Jamendo client ID</b><span>Free from developer.jamendo.com. Jamendo songs are Creative Commons, from independent artists, with no ads.</span></div>
-        <input id="jamId" class="mid" type="text" placeholder="client id"><button id="jamSave">Save</button></div>
-      <div class="tracks" id="mresults" hidden></div>
-      <div class="sub">Pick any song and play it on demand, with no ads and no account. Audius is artist-uploaded music; Jamendo is independent artists. Spotify and YouTube Music cannot be played ad-free by other apps. Only what you type in the search box is sent.</div>
-    </div>
-    <div class="bar"><h2 style="margin:0">Your playlist</h2><span class="sp"></span><button id="clearAll" class="danger">Clear playlist</button></div>
-    <div class="tracks" id="tracks"></div>
-    <div class="sub" style="margin-top:8px">Songs are streamed from the web while they play; nothing is downloaded to disk.</div>
   </section>
-  <details id="appSettings" style="margin-top:26px;max-width:780px">
-    <summary style="cursor:pointer;color:#7d8fb3;font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;padding:6px 0">Mimi app settings (name, hotkey, size, connections)</summary>
-    <div class="card">
-      <div class="set"><div class="txt"><b>Name</b><span>What she is called in the tray and in chat.</span></div><input id="name" type="text" maxlength="40"></div>
-      <div class="set"><div class="txt"><b>Hotkey</b><span>Turns her on and off, e.g. Control+I or F8. Leave empty for none.</span></div><input id="hotkey" type="text" maxlength="40"></div>
-      <div class="set"><div class="txt"><b>When the app starts</b><span>Last state, always on, or always off.</span></div>
-        <select id="startState"><option value="last">Same as last time</option><option value="on">On</option><option value="off">Off</option></select></div>
-      <div class="set"><div class="txt"><b>Size</b><span>Applies at once.</span></div>
-        <div class="seg" id="size"><button data-v="0.7">Small</button><button data-v="1">Medium</button><button data-v="1.35">Large</button></div></div>
-      <div class="set"><div class="txt"><b>Movement</b><span>Applies at once.</span></div>
-        <select id="roam"><option value="floor">Walk along the bottom</option><option value="anywhere">Roam the whole screen</option><option value="follow">Follow my mouse</option><option value="stay">Stay put</option></select></div>
-    </div>
-    <h2>Connections</h2>
-    <div class="card">
-      <div class="set"><div class="txt"><b>Assistant URL</b><span>Her chat brain. Empty uses a few built-in offline replies.</span></div><input id="backendUrl" class="wide" type="text" placeholder="https://…"></div>
-      <div class="set"><div class="txt"><b>Token variable</b><span>Name of the environment variable holding its token (never the token itself).</span></div><input id="backendTokenEnv" class="wide" type="text"></div>
-      <div class="set"><div class="txt"><b>Events file</b><span>Where the dispatcher writes card alerts. Leave empty to use the dispatcher's data folder (recommended). Restart needed.</span></div><input id="eventsFile" class="wide" type="text" placeholder="(automatic)"></div>
-      <div class="set"><div class="txt"><b>Local port</b><span>Where the dispatcher talks to her (1024-65535). Restart needed.</span></div><input id="port" class="num2" type="number" min="1024" max="65535"></div>
-    </div>
-    <div class="bar"><button id="saveGeneral">Save</button><span id="saveMsg" class="msg"></span></div>
-    <div class="sub">These are saved for your Windows user only, in <span id="file"></span>.</div>
-  </details>
-  <script src="settings.js"></script>
+  <footer class="app-footer"><span>WORK MANAGER · SETTINGS</span><span>THEME APPLIES TO EVERY WINDOW</span></footer>
+</div>
+<script src="settings.js"></script>
 </body></html>

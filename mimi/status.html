@@ -1,152 +1,151 @@
 <!doctype html>
-<html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
-<title>Dispatcher</title>
-<style>
-  :root{color-scheme:dark}
-  *{box-sizing:border-box}
-  body{font:14px Segoe UI,system-ui,sans-serif;margin:0;padding:18px 22px;background:#05080f;color:#dbe7ff;overflow-x:hidden}
-  header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
-  header h1{font-size:18px;margin:0;color:#6cb4ff;flex:1}
-  .pill{padding:3px 11px;border-radius:12px;font-size:12px;color:#fff;background:#3a4560}
-  .pill.on{background:#1f7ae0}.pill.off{background:#3a4560}.pill.bad{background:#d05a66}
-  nav{display:flex;gap:4px;border-bottom:1px solid #1c2c4d;margin:10px 0 14px}
-  nav button{margin:0;background:none;color:#7d8fb3;border-radius:8px 8px 0 0;padding:8px 18px;font-size:13px}
-  nav button.sel{color:#6cb4ff;background:#0c1424;border-bottom:2px solid #1f7ae0}
-  button{padding:6px 14px;border:0;border-radius:8px;background:#1f7ae0;color:#fff;font-size:13px;cursor:pointer}
-  button:hover:not(:disabled){background:#3b8fee}
-  button.ghost:hover:not(:disabled){background:#14233f;border-color:#2c4a80;color:#cfe6ff}
-  nav button:hover:not(.sel){background:#0c1424;color:#9fd0ff}
-  nav button.sel:hover{background:#0c1424;color:#6cb4ff}
-  .seg button:hover:not(.sel):not(:disabled){background:#14233f;color:#cfe6ff}
-  .seg button.sel:hover{background:#1f7ae0}
-  .sw:hover:not(:disabled){background:#3a4770}.sw.on:hover:not(:disabled){background:#3b8fee}
-  button.sid:hover{background:#14233f;border-color:#2c4a80}
-  .pollbox{display:flex;gap:14px;font-size:12px;color:#7d8fb3}.pollbox b{color:#dbe7ff;font-weight:500}
-  input.num2{width:90px;background:#080d18;border:1px solid #1c2c4d;border-radius:8px;color:#dbe7ff;padding:6px 8px;font-size:13px}
-  button:disabled{background:#232c40;color:#66738f;cursor:default}
-  button.ghost{background:#0c1424;border:1px solid #1c2c4d;color:#9fd0ff}
-  button.danger{background:#a62b3b}button.danger:hover:not(:disabled){background:#c23a4c}
-  button.small{padding:2px 9px;font-size:11px}
-  .bar{display:flex;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
-  .bar .sp{flex:1}
-  .sub{color:#7d8fb3;font-size:12px}
-  h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#7d8fb3;margin:14px 0 6px;font-weight:600}
-  .grid{display:grid;gap:8px}
-  .g4{grid-template-columns:repeat(4,1fr)}.g5{grid-template-columns:repeat(5,1fr)}
-  .box{background:#0c1424;border:1px solid #1c2c4d;border-radius:10px;padding:10px 12px;position:relative}
-  .box b{display:block;font-size:24px;color:#6cb4ff;line-height:1.1}
-  .box span{font-size:11px;color:#7d8fb3}
-  .box.dim b{color:#8aa0c8}.box.warnb b{color:#ffb866}
-  .box i{position:absolute;right:10px;top:10px;font-size:10px;font-style:normal;color:#7d8fb3}
-  .now{background:#0c1424;border:1px solid #1c2c4d;border-radius:10px;padding:10px 14px;margin:12px 0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
-  .now .k{color:#7d8fb3}.err{color:#ff7b8a}
-  input.search{background:#0c1424;border:1px solid #1c2c4d;border-radius:8px;color:#dbe7ff;padding:6px 10px;width:220px;font-size:13px}
-  select{background:#0c1424;border:1px solid #1c2c4d;border-radius:8px;color:#dbe7ff;padding:6px 8px;font-size:13px}
-  table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;table-layout:fixed;background:#080d18;border:1px solid #1c2c4d;border-radius:10px;overflow:hidden}
-  th{background:#0c1424;color:#7d8fb3;font-weight:600;text-align:left;padding:8px 10px;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
-  td{padding:8px 10px;border-top:1px solid #121d36;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  tbody tr:hover{background:#0c1424}
-  #devStats{margin-bottom:20px}
-  td:nth-child(7),td:nth-child(8){overflow:visible}
-  td.t a{color:#dbe7ff;cursor:pointer}td.t a:hover{color:#6cb4ff;text-decoration:underline}
-  .num{color:#6cb4ff;font-weight:600;cursor:pointer}
-  .chip{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11px;border:1px solid transparent;white-space:nowrap}
-  .c-new{background:#10223f;color:#7fb6ff;border-color:#1d3d6e}
-  .c-queue{background:#0f2a3a;color:#6fd3ff;border-color:#1c4b66}
-  .c-doing{background:#2c2410;color:#f0c674;border-color:#5c4a1c}
-  .c-test{background:#241a3a;color:#c9b6ff;border-color:#4a3a8a}
-  .d-queued{background:#10223f;color:#9fd0ff;border-color:#1d3d6e}
-  .d-running{background:#1f7ae0;color:#fff}
-  .d-done{background:#0f2e22;color:#6fe0a8;border-color:#1c5a40}
-  .d-needs{background:#3a2410;color:#ffb866;border-color:#8a5a22}
-  .d-failed{background:#3a1520;color:#ff8a98;border-color:#7a2a3a}
-  .d-skip,.d-ado{background:#161d2e;color:#8aa0c8;border-color:#2a3550}
-  .tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10px;background:#2a2147;color:#c9b6ff;border:1px solid #4a3a8a;margin-left:4px}
-  .tag.halt{background:#3a2410;color:#ffb866;border-color:#8a5a22}
-  .why{color:#f0c674}
-  code{font:12px Consolas,monospace;background:#0c1424;border:1px solid #1c2c4d;border-radius:6px;padding:2px 6px;color:#9fd0ff;user-select:all}
-  td button{margin-right:4px}
-  button.sid{background:#0c1424;border:1px solid #1c2c4d;color:#9fd0ff;font:11px Consolas,monospace;padding:2px 7px}
-  .empty{padding:22px;text-align:center;color:#7d8fb3}
-  .card{background:#0c1424;border:1px solid #1c2c4d;border-radius:12px;padding:6px 18px;margin-bottom:14px;max-width:760px}
-  .set{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid #121d36}
-  .set:last-child{border-bottom:0}
-  .set .txt{flex:1}.set .txt b{display:block;font-size:14px}.set .txt span{color:#7d8fb3;font-size:12px}
-  .sw{position:relative;width:46px;height:26px;border-radius:13px;background:#2a3550;border:0;padding:0;cursor:pointer;flex:none}
-  .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
-  .sw.on{background:#1f7ae0}.sw.on::after{left:23px}
-  .sw:disabled{opacity:.45;cursor:default}
-  .seg{display:flex;border:1px solid #1c2c4d;border-radius:9px;overflow:hidden;flex:none}
-  .seg button{border-radius:0;background:#080d18;color:#7d8fb3;padding:6px 18px}
-  .seg button.sel{background:#1f7ae0;color:#fff}
-  .info{display:grid;grid-template-columns:200px 1fr;gap:8px 12px;padding:14px 0;font-size:13px}
-  .info .k{color:#7d8fb3}
-  [hidden]{display:none !important}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  @keyframes slide{0%{left:-40%}100%{left:100%}}
-  .chip.d-running.spin::before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite;vertical-align:-1px}
-  tr.running td{background:#0a1526}
-  .phead{display:flex;align-items:baseline;gap:14px;margin-bottom:12px;color:#dbe7ff}
-  .elapsed{font:600 14px Consolas,monospace;color:#6cb4ff}
-  .pipe{display:flex;align-items:flex-start;max-width:760px;margin:0 0 6px}
-  .step{display:flex;flex-direction:column;align-items:center;gap:6px;width:110px;flex:none;text-align:center}
-  .step .dot{width:28px;height:28px;border-radius:50%;border:2px solid #2a3550;color:#66738f;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
-  .step .lbl{font-size:12px;color:#66738f}
-  .step.done .dot{background:#0f2e22;border-color:#1c5a40;color:#6fe0a8}
-  .step.done .lbl{color:#9fd0ff}
-  .step.cur .dot{border-color:#1f7ae0;border-top-color:transparent;color:transparent;animation:spin 1s linear infinite}
-  .step.cur .lbl{color:#6cb4ff;font-weight:600}
-  .link{flex:1;height:3px;margin:13px 4px 0;background:#1c2c4d;position:relative;overflow:hidden;border-radius:2px}
-  .link.done{background:#1c5a40}
-  .link.cur::after{content:"";position:absolute;top:0;bottom:0;width:40%;background:#1f7ae0;animation:slide 1.4s ease-in-out infinite}
-  .warnline{margin-top:8px;color:#ffb866;font-size:12.5px}
-  tr.blocked{cursor:pointer}
-  tr.detail td{white-space:normal;overflow:visible;text-overflow:clip;background:#0a1120;padding:14px 16px}
-  tr.detail:hover{background:#0a1120}
-  .dbox{display:grid;grid-template-columns:1.1fr 1fr 1.1fr;gap:18px}
-  .dcol h3{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#7d8fb3;margin:0 0 8px;font-weight:600}
-  .dcol ul{margin:6px 0;padding-left:18px;color:#cfe0ff}
-  .dcol pre{white-space:pre-wrap;word-break:break-word;font:12px Consolas,monospace;background:#080d18;border:1px solid #1c2c4d;border-radius:8px;padding:8px 10px;margin:6px 0;max-height:150px;overflow:auto;color:#b9c9e8}
-  .dcol pre.why{color:#f0c674}
-  .hint{color:#9fd0ff;margin:8px 0;font-size:12.5px}
-  .dcol textarea{width:100%;background:#080d18;border:1px solid #1c2c4d;border-radius:8px;color:#dbe7ff;padding:8px 10px;font:13px Segoe UI,system-ui,sans-serif;resize:vertical;margin:6px 0}
-  .dcol textarea:disabled{opacity:.5}
-  .arow{display:flex;gap:8px}
-  .multi{padding:8px 12px;background:#0c1424;border:1px solid #1c2c4d;border-radius:10px}
-</style></head>
+<html lang="en" data-theme="graphite"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Manager</title>
+<link rel="stylesheet" href="theme.css">
+<script src="theme.js"></script>
+</head>
 <body>
-  <header><h1>Dispatcher</h1><button id="navMusic" class="ghost" title="Music">♫ Music</button><span id="pill" class="pill">…</span><button id="gear" class="ghost" title="Settings" aria-label="Settings" style="font-size:18px;padding:2px 11px;line-height:1.3">⚙</button></header>
-  <section id="notConfigured" hidden>
-    <div class="card" style="max-width:640px;margin:40px auto;text-align:center;padding:28px 24px">
-      <h2 style="font-size:20px;letter-spacing:0;text-transform:none;color:#6cb4ff;margin:0 0 10px">Configure the keys and repos</h2>
-      <div style="margin-bottom:8px">The dispatcher is not set up yet. Click the ⚙ at the top right (or the button below) to enter your Azure DevOps details, pick your repos folder and choose the repos.</div>
-      <div class="sub" id="ncMissing" style="margin-bottom:16px"></div>
-      <button id="ncOpen">Open Settings</button>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark">⌘</div><div><h1>Work Manager</h1><p>Your connected micro-services workspace</p></div></div>
+    <div class="top-actions">
+      <span id="pill" class="status-chip gray">…</span>
+      <button class="btn" id="viewToggle"><span id="viewIcon">▦</span><span id="viewLabel">Collage view</span></button>
+      <button class="btn icon secondary" id="gear" title="Settings" aria-label="Settings">⚙</button>
     </div>
-  </section>
+  </header>
 
-  <section id="dash">
-    <div class="bar">
-      <button id="pollNow">Poll Azure DevOps now</button>
-      <button id="board" class="ghost">Open ADO board</button>
-      <span class="pollbox"><span>Next poll <b id="next">…</b></span><span>Last poll <b id="last">…</b></span></span>
-      <span class="sp"></span>
-      <input id="q" class="search" placeholder="Search # or title…">
-      <select id="f"><option value="">All cards</option><option value="ado">In my queue (New / Dev Queue)</option><option value="needs">Needs me</option><option value="done">Done</option></select>
+  <nav class="service-tabs" id="tabs">
+    <button class="service-tab" data-service="work"><span>▤</span> Work Manager <span class="tab-active" hidden>ACTIVE</span></button>
+    <button class="service-tab" data-service="music"><span>♫</span> Music <span class="tab-active" hidden>ACTIVE</span></button>
+  </nav>
+
+  <!-- ===================== FOCUS VIEW ===================== -->
+  <main id="focus">
+    <div id="workView">
+      <section id="notConfigured" class="panel panel-pad" hidden style="max-width:640px;margin:40px auto;text-align:center;padding:28px 24px">
+        <h2 style="font-size:20px;margin:0 0 10px">Configure the keys and repos</h2>
+        <div style="margin-bottom:8px">The dispatcher is not set up yet. Click the ⚙ at the top right (or the button below) to enter your Azure DevOps details, pick your repos folder and choose the repos.</div>
+        <div class="tiny" id="ncMissing" style="margin-bottom:16px"></div>
+        <button class="btn primary" id="ncOpen">Open Settings</button>
+      </section>
+
+      <div id="dash">
+        <div class="panel panel-pad">
+          <div class="section-head">
+            <div><h2>ADO Board</h2><div class="tiny">My assigned Azure DevOps work items</div></div>
+            <span class="status-chip gray" id="adoChip" hidden></span>
+          </div>
+          <div class="poll-strip">
+            <div class="metric"><div class="eyebrow">NEXT POLL</div><strong class="countdown" id="next">--:--:--</strong></div>
+            <div class="metric"><div class="eyebrow">LAST POLL</div><strong id="last">--:--:--</strong></div>
+            <div class="metric last"><div class="eyebrow">MY WORK ITEMS</div><strong id="itemCount">0</strong></div>
+            <div class="poll-actions">
+              <button class="btn small" id="pollNow">↻ Poll latest</button>
+              <button class="btn small secondary" id="board">↗ Open ADO board</button>
+            </div>
+          </div>
+          <div class="eyebrow stat-label">In Azure DevOps</div>
+          <div class="stat-row" id="adoStats"></div>
+          <div class="eyebrow stat-label">Development status</div>
+          <div class="stat-row" id="devStats"></div>
+        </div>
+
+        <div id="multi" class="multi" hidden><button class="btn small primary" id="sendAll"></button><span class="tiny">Sends every answer you typed. The cards then run one at a time, in queue order.</span></div>
+
+        <div class="content-grid">
+          <section class="panel panel-pad table-panel">
+            <div class="section-head">
+              <div><h3>My work items</h3><div class="tiny">Select a card to inspect progress and what it needs from you</div></div>
+              <span class="status-chip blue" id="matchChip">0 matching</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <colgroup><col style="width:64px"><col style="width:62px"><col style="width:100px"><col style="width:170px"><col style="width:178px"><col style="width:120px"><col style="width:190px"></colgroup>
+                <thead><tr id="thead"></tr></thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+            <div id="empty" class="empty" hidden>No cards match.</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+              <span class="tiny">Filters are available from each column heading.</span>
+              <button class="btn ghost small" id="clearAllFilters">Clear all filters</button>
+            </div>
+          </section>
+          <aside class="panel panel-pad detail-card" id="detail"></aside>
+        </div>
+      </div>
     </div>
-    <h2>In Azure DevOps</h2>
-    <div class="grid g4" id="adoStats"></div>
-    <h2>Development status</h2>
-    <div class="grid g5" id="devStats"></div>
-    <div id="multi" class="bar multi" hidden><button id="sendAll"></button><span class="sub">Sends every answer you typed. The cards then run one at a time, in queue order.</span></div>
-    <table>
-      <colgroup><col style="width:70px"><col style="width:70px"><col style="width:105px"><col><col style="width:200px"><col style="width:130px"><col style="width:165px"><col style="width:300px"></colgroup>
-      <thead><tr><th>#</th><th>Type</th><th>ADO state</th><th>Title</th><th>Development</th><th>Branch</th><th>Session</th><th>Status</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-    <div id="empty" class="empty" hidden>No cards match.</div>
-  </section>
 
-  <script src="status.js"></script>
+    <div id="musicView" hidden>
+      <div class="music-layout">
+        <section class="panel panel-pad">
+          <div class="section-head">
+            <div><h2>Music</h2><div class="tiny">Find music and organize your playlist</div></div>
+            <span class="status-chip blue" id="mCount">0 songs</span>
+          </div>
+          <div class="search-box" style="margin-top:14px"><span class="muted">⌕</span><input id="mq" type="text" maxlength="80" autocomplete="off" placeholder="Search a song, artist or mix…"></div>
+          <div class="filter-row">
+                        <div class="filter-control"><label for="mlang">Language</label><select class="field" id="mlang"><option value="">Any language</option></select></div>
+            <button class="btn" id="msearch">Search</button>
+          </div>
+          <div class="note-line" id="jamHint" hidden><span id="jamHintText">YouTube needs a free API key (Google Cloud, YouTube Data API v3).</span> <button class="btn small secondary" id="jamOpen">Add it in Settings</button></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:17px"><h3 style="margin:0;font-size:13px">Search results</h3><span class="tiny" id="mmsg"></span></div>
+          <div id="mresults"></div>
+          <div class="tiny" style="margin-top:12px">Pick any song and play it on demand. Songs play in YouTube's own player, so YouTube's ads can appear. Only what you type in the search box is sent.</div>
+        </section>
+        <aside class="panel panel-pad">
+          <div class="section-head"><h3>Your playlist</h3><button class="btn small secondary" id="clearAll">Clear</button></div>
+          <div id="tracks"></div>
+          <div class="player-box">
+            <div class="eyebrow">Now playing</div>
+            <strong id="now">Nothing playing</strong>
+            <div class="muted tiny" id="count"></div>
+            <div class="controls">
+              <button class="btn small secondary" id="mPrev" title="Previous">⏮</button>
+              <button class="btn small primary" id="mPlay" title="Play / pause">▶</button>
+              <button class="btn small secondary" id="mNext" title="Next">⏭</button>
+              <input id="vol" type="range" min="0" max="1" step="0.05" title="Volume">
+            </div>
+          </div>
+          <div class="tiny" style="margin-top:10px">Songs are streamed from the web while they play; nothing is downloaded to disk.</div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===================== COLLAGE VIEW ===================== -->
+  <main id="collage" hidden>
+    <div class="collage-config">
+      <div><b style="font-size:13px">Collage workspace</b><div class="tiny">Both services remain visible. Adjust the layout to your preference.</div></div>
+      <div class="segmented" id="posSeg"><button data-position="left">Work Manager left</button><button data-position="right">Work Manager right</button></div>
+      <div class="resize-control"><span class="tiny">Work Manager width</span><input type="range" min="35" max="65" step="5" id="workWidth"><b id="widthLabel">55%</b></div>
+    </div>
+    <div class="collage-grid" id="collageGrid">
+      <section class="panel collage-panel work" id="cWorkPanel"><div class="panel-pad" id="cWork"></div></section>
+      <section class="panel collage-panel music" id="cMusicPanel"><div class="panel-pad">
+        <div class="section-head"><h3>Music</h3><span class="status-chip blue" id="cCount">0 songs</span></div>
+        <div class="search-box" style="margin-top:12px"><span class="muted">⌕</span><input id="c_mq" type="text" maxlength="80" autocomplete="off" placeholder="Search a song, artist or mix"></div>
+        <div class="filter-row">
+                    <div class="filter-control"><label for="c_mlang">Language</label><select class="field" id="c_mlang"><option value="">Any language</option></select></div>
+        </div>
+        <div style="display:flex;gap:7px;margin-top:10px"><button class="btn small" id="c_msearch">Search</button><span class="tiny" id="c_mmsg" style="align-self:center"></span></div>
+        <div class="eyebrow" style="margin-top:15px">Search results</div>
+        <div id="c_mresults"></div>
+        <div class="eyebrow" style="margin-top:15px">Your playlist</div>
+        <div id="c_tracks"></div>
+        <div class="player-box">
+          <div class="eyebrow">Now playing</div>
+          <strong id="c_now">Nothing playing</strong>
+          <div class="controls"><button class="btn small secondary" id="c_mPrev">⏮</button><button class="btn small primary" id="c_mPlay">▶</button><button class="btn small secondary" id="c_mNext">⏭</button></div>
+        </div>
+      </div></section>
+    </div>
+  </main>
+
+  <footer class="app-footer"><span>WORK MANAGER · SERVICE WORKSPACE</span><span id="footView">FOCUS VIEW</span></footer>
+</div>
+<script src="status.js"></script>
 </body></html>

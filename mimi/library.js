@@ -8,18 +8,19 @@ function createLibrary(store) {
     const m = store.state.music;
     if (!m || !Array.isArray(m.tracks)) store.state.music = { tracks: [], nextId: 1 };
     // an older build kept local files here; those are no longer supported, so drop them
-    store.state.music.tracks = store.state.music.tracks.filter((t) => typeof t.url === 'string');
+    store.state.music.tracks = store.state.music.tracks.filter((t) => /^[A-Za-z0-9_-]{11}$/.test(t.videoId || ''));   // older Audius/Jamendo entries are dropped
     return store.state.music;
   };
   return {
-    tracks: () => data().tracks.map(({ id, title, artist, source }) => ({ id, title, artist: artist || '', source: source || '' })),
+    tracks: () => data().tracks.map(({ id, title, artist, source, videoId }) => ({ id, title, artist: artist || '', source: source || '', ...(videoId ? { videoId } : {}) })),
     urlOf: (id) => data().tracks.find((t) => t.id === id)?.url || null,
     // Adds a result (already validated by webmusic.js). Returns the new track's id, or the existing one if it is there already.
-    add({ title, artist, source, url }) {
-      const m = data(), have = m.tracks.find((t) => t.url === url);
+    add({ title, artist, source, url, videoId }) {
+      if (videoId && !/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw new Error('Not a valid video');
+      const m = data(), have = m.tracks.find((t) => (url && t.url === url) || (videoId && t.videoId === videoId));
       if (have) return have.id;
       if (m.tracks.length >= MAX_TRACKS) throw new Error(`The playlist is full (${MAX_TRACKS} songs). Remove some first.`);
-      const t = { id: m.nextId++, title: String(title).slice(0, 200), artist: String(artist || '').slice(0, 200), source: String(source || ''), url };
+      const t = { id: m.nextId++, title: String(title).slice(0, 200), artist: String(artist || '').slice(0, 200), source: String(source || ''), ...(videoId ? { videoId } : { url }) };
       m.tracks.push(t);
       store.save();
       return t.id;

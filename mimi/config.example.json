@@ -6,6 +6,6 @@
   "backendUrl": "",
   "backendTokenEnv": "COMPANION_BACKEND_TOKEN",
   "eventsFile": "",
-  "jamendoClientId": "",
+  "youtubeApiKey": "",
   "autoStartDispatcher": true
 }

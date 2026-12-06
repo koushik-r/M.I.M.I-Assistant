@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const api = window.settings;
-const TABS = ['dispatcher', 'music'];
+const TABS = ['general', 'dispatcher', 'music'];
 const PRESETS = [5, 15, 30, 60, 120, 180, 300, 480, 720, 1440];
 const presetLabel = (m) => (m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
 const FIELDS = ['name', 'hotkey', 'startState', 'backendUrl', 'backendTokenEnv', 'eventsFile', 'port'];
@@ -19,7 +19,7 @@ $('pollSel').replaceChildren(...PRESETS.map((m) => Object.assign(el('option'), {
 function tab(name) {
   for (const t of TABS) {
     $(t).hidden = t !== name;
-    $('tab' + t[0].toUpperCase() + t.slice(1)).className = t === name ? 'sel' : '';
+    $('tab' + t[0].toUpperCase() + t.slice(1)).className = 'service-tab' + (t === name ? ' active' : '');
   }
 }
 for (const t of TABS) $('tab' + t[0].toUpperCase() + t.slice(1)).onclick = () => tab(t);
@@ -42,7 +42,7 @@ $('roam').onchange = async () => { await api.pref('roam', $('roam').value); load
 $('saveGeneral').onclick = async () => {
   const c = {};
   for (const k of FIELDS) c[k] = $(k).value;
-  c.jamendoClientId = data.config.jamendoClientId || '';   // edited on the Music tab, not here
+  c.youtubeApiKey = data.config.youtubeApiKey || '';   // edited on the Music tab, not here
   c.autoStartDispatcher = data.config.autoStartDispatcher !== false;   // edited on the Dispatcher tab
   const r = await api.save(c);
   const m = $('saveMsg');
@@ -264,69 +264,55 @@ $('svcScan').onclick = async () => {
   bar.append(add, cancel, el('span', 'sub', 'Also set as your Repos folder on the Dispatcher tab (save it there).'));
   box.append(bar);
 };
-/* ---------- Music ---------- */
-function renderMusic() {
-  const { tracks, state } = data.music;
-  $('now').textContent = state.title ? `${state.playing ? '▶' : '⏸'} ${state.title}` : 'Nothing playing';
-  $('count').textContent = `${tracks.length} song${tracks.length === 1 ? '' : 's'} in your playlist`;
-  $('mPlay').textContent = state.playing ? '⏸' : '▶';
-  for (const b of ['mPrev', 'mPlay', 'mNext']) $(b).disabled = !tracks.length;
-  $('clearAll').disabled = !tracks.length;
-  if (document.activeElement !== $('vol')) $('vol').value = data.prefs.volume;
-  const box = $('tracks'); box.replaceChildren();
-  if (!tracks.length) { box.append(el('div', 'empty', 'No songs yet. Add songs or a folder.')); return; }
-  for (const t of tracks) {
-    const row = el('div', 'track' + (state.title === t.title && state.playing ? ' now' : ''));
-    const play = el('button', 'ghost small', '▶'); play.onclick = () => api.music.play(t.id);
-    const rm = el('button', 'ghost small', '✕'); rm.title = 'Remove from playlist (the file is not deleted)'; rm.onclick = () => api.music.remove(t.id);
-    row.append(play, el('span', 't', t.title), el('span', 'tag', t.artist || ''), rm);
-    box.append(row);
+/* ---------- Appearance and layout (shared with the main window through the main process) ---------- */
+const THEMES = [
+  ['graphite', 'Graphite & Teal', 'Dark neutral · Recommended', '#101719', '#182326', '#65c7b2'],
+  ['arctic', 'Arctic Light', 'Clean, bright and minimal', '#eef3f5', '#ffffff', '#277d91'],
+  ['forest', 'Forest', 'Calm, muted green workspace', '#101a15', '#18261e', '#91c89f'],
+  ['plum', 'Midnight Plum', 'Deep charcoal with violet accents', '#17131f', '#211c2b', '#b99af7'],
+];
+let look = { theme: 'graphite', view: 'focus', service: 'work', position: 'left', workWidth: 55 };
+function drawLook() {
+  const box = $('themeOptions'); box.replaceChildren();
+  for (const [id, name, desc, bg, panel, accent] of THEMES) {
+    const b = el('button', 'theme-option' + (look.theme === id ? ' selected' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(look.theme === id));
+    const prev = el('span', 'theme-preview');
+    for (const [cls, color] of [['swatch-main', bg], ['swatch-panel', panel], ['swatch-accent', accent]]) { const sw = el('span', cls); sw.style.background = color; prev.append(sw); }
+    b.append(prev, el('strong', '', name), el('small', '', desc));
+    if (id === 'graphite') b.append(el('span', 'theme-recommend', 'Recommended'));
+    b.onclick = () => setLook('theme', id);
+    box.append(b);
   }
+  if (document.activeElement !== $('defView')) $('defView').value = look.view;
+  if (document.activeElement !== $('defService')) $('defService').value = look.service;
+  for (const b of $('posSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === look.position);
+  if (document.activeElement !== $('wRange')) $('wRange').value = look.workWidth;
+  $('wLabel').textContent = look.workWidth + '%';
 }
-/* web search: results hold only a random id; main adds the real address when asked */
+function setLook(key, value) { look[key] = value; if (key === 'theme') window.applyTheme(value); drawLook(); window.uiPrefs.set(key, value); }
+$('defView').onchange = () => setLook('view', $('defView').value);
+$('defService').onchange = () => setLook('service', $('defService').value);
+for (const b of $('posSeg').querySelectorAll('button')) b.onclick = () => setLook('position', b.dataset.v);
+$('wRange').oninput = () => { look.workWidth = Number($('wRange').value); $('wLabel').textContent = look.workWidth + '%'; };
+$('wRange').onchange = () => setLook('workWidth', Number($('wRange').value));
+window.uiPrefs.get().then((p) => { if (p) { look = { ...look, ...p }; drawLook(); } });
+window.uiPrefs.onChange((p) => { if (p) { look = { ...look, ...p }; drawLook(); } });
+drawLook();
+
+/* ---------- Music settings: YouTube key and volume (searching and the playlist live in the main window) ---------- */
 const mmsg = (text, cls = '') => { $('mmsg').className = 'msg ' + cls; $('mmsg').textContent = text; };
-const jamFields = () => { const j = $('msrc').value === 'jamendo'; $('jamRow').hidden = !j; $('mtrend').hidden = j; };
-jamFields();
-const fmtDur = (s) => (s > 0 ? ` ${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '');
-$('msrc').onchange = jamFields;
-$('jamSave').onclick = async () => {
-  const r = await api.save({ ...data.config, jamendoClientId: $('jamId').value });
-  mmsg(r.ok ? 'Client ID saved.' : r.error, r.ok ? 'ok' : 'err'); await load();
+$('ytSave').onclick = async () => {
+  const r = await api.save({ ...data.config, youtubeApiKey: $('ytKey').value });
+  const m = $('ymsg'); m.className = 'msg ' + (r.ok ? 'ok' : 'err'); m.textContent = r.ok ? ($('ytKey').value.trim() ? 'Key saved.' : 'Key removed.') : r.error;
+  await load();
 };
-async function doSearch(trending) {
-  const q = trending === true ? '' : $('mq').value.trim(), box = $('mresults');
-  if (trending === true) $('mq').value = '';
-  const aud = $('msrc').value === 'audius';
-  if (q.length < 2 && !(aud && ($('mlang').value || trending === true))) { mmsg('Type at least 2 characters', 'err'); return; }
-  mmsg('Searching…'); $('msearch').disabled = true; $('mtrend').disabled = true;
-  const r = await api.music.search($('msrc').value, q, $('mlang').value);
-  $('msearch').disabled = false; $('mtrend').disabled = false;
-  box.replaceChildren();
-  if (!r.ok) { box.hidden = true; mmsg(r.error, 'err'); return; }
-  box.hidden = !r.results.length;
-  mmsg(r.results.length ? `${r.results.length} found` : 'Nothing found. Try another word.', r.results.length ? 'ok' : 'warn');
-  for (const t of r.results) {
-    const row = el('div', 'track');
-    const play = el('button', 'small', '▶'); play.title = 'Add and play now';
-    const add = el('button', 'ghost small', '＋'); add.title = 'Add to your playlist';
-    const done = (res) => { if (!res.ok) mmsg(res.error, 'err'); else { add.textContent = '✓'; add.disabled = true; } };
-    play.onclick = async () => done(await api.music.add(t.rid, true));
-    add.onclick = async () => done(await api.music.add(t.rid, false));
-    row.append(play, add, el('span', 't', t.title), el('span', 'tag', (t.artist || '') + fmtDur(t.duration)));
-    box.append(row);
-  }
-}
-api.music.languages().then((ls) => { for (const l of ls) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.label; $('mlang').append(o); } });
-$('mlang').onchange = () => { if ($('msrc').value === 'audius') doSearch(); };
-$('msearch').onclick = () => doSearch();
-$('mtrend').onclick = () => doSearch(true);
-$('mq').onkeydown = (e) => { if (e.key === 'Enter') doSearch(); };
-$('clearAll').onclick = () => { if (confirm('Remove every song from the playlist? Your files are not deleted.')) api.music.clear(); };
+$('openMusic').onclick = () => { window.uiPrefs.set('service', 'music'); if (look.view === 'collage') window.uiPrefs.set('view', 'focus'); api.close(); };
 $('back').onclick = () => api.close();
-$('mPrev').onclick = () => api.music.cmd('prev');
-$('mPlay').onclick = () => api.music.cmd('toggle');
-$('mNext').onclick = () => api.music.cmd('next');
 $('vol').oninput = () => api.pref('volume', Number($('vol').value));
+function renderMusic() {
+  if (document.activeElement !== $('vol')) $('vol').value = data.prefs.volume;
+  if (document.activeElement !== $('ytKey')) $('ytKey').value = data.config.youtubeApiKey || '';
+}
 
 /* ---------- loading ---------- */
 async function load() {
@@ -334,7 +320,6 @@ async function load() {
   if (!data) return;
   if (!formFilled) fillGeneral();
   renderPrefs(); renderDispcfg(); renderDispatcher(); renderServices(); renderMusic();
-  if (document.activeElement !== $('jamId')) $('jamId').value = data.config.jamendoClientId || '';
 }
 api.onChange(load);
 load();

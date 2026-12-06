@@ -1,18 +1,44 @@
 // Playback and beat detection. The dance in app.js/avatar.js follows `sample()`.
 // Audio comes from main's mimi-music:// protocol (the user's own files). It answers with CORS headers so the
 // analyser can read it; if analysis ever returns silence, a steady synthetic beat keeps the dance going.
-export function createMusic({ onChange }) {
+export function createMusic({ onChange, getPort = () => 47800 }) {
   const audio = new Audio();
   audio.crossOrigin = 'anonymous';
   audio.preload = 'auto';
   audio.volume = 0.7;   // the saved volume arrives from main with the config
 
-  let tracks = [], index = -1, failures = 0;
+  let tracks = [], index = -1, failures = 0, vol = 0.7;
+  // YouTube songs play in YouTube's embedded player (a page served by the local companion server), shown in #ytbox.
+  let frame = null, ytPlaying = false;
+  const isYt = () => !!current()?.videoId;
+  const box = () => document.getElementById('ytbox');
+  function unmount() { if (frame) { frame.remove(); frame = null; } ytPlaying = false; const b = box(); if (b) b.hidden = true; }
+  function mount() {
+    unmount();
+    frame = document.createElement('iframe');
+    frame.allow = 'autoplay; encrypted-media';
+    frame.src = `http://127.0.0.1:${getPort()}/yt?v=${encodeURIComponent(current().videoId)}`;
+    const b = box(); b.hidden = false; b.append(frame);
+  }
+  const cmd = (c, v) => { if (frame && frame.contentWindow) frame.contentWindow.postMessage({ yt: 'cmd', c, v }, '*'); };
+  window.addEventListener('message', (e) => {
+    if (!frame || e.source !== frame.contentWindow || !e.data || typeof e.data !== 'object') return;
+    if (e.data.yt === 'ready') cmd('volume', vol);
+    else if (e.data.yt === 'state') {
+      const s = e.data.s;
+      if (s === 1) { ytPlaying = true; failures = 0; changed(); }
+      else if (s === 2) { ytPlaying = false; changed(); }
+      else if (s === 0) { ytPlaying = false; load(index + 1); play(); }
+    } else if (e.data.yt === 'error') {                 // not playable here (removed, or the owner blocks embedding): skip it
+      if (++failures > tracks.length) { failures = 0; unmount(); changed(); return; }
+      load(index + 1); play();
+    }
+  });
   let ctx = null, analyser = null, bins = null;
   let avgBass = 0.15, level = 0, pulse = 0, lastBeat = -1, silent = 0, synth = 0, clock = 0;
 
   const current = () => tracks[index] || null;
-  const state = () => ({ playing: !audio.paused && !audio.ended && index >= 0, title: current()?.title || '', count: tracks.length, index });
+  const state = () => ({ playing: index >= 0 && (isYt() ? ytPlaying : !audio.paused && !audio.ended), title: current()?.title || '', count: tracks.length, index });
   const changed = () => onChange(state());
 
   function wire() {
@@ -30,14 +56,18 @@ export function createMusic({ onChange }) {
   }
 
   function load(i) {
+    unmount();
+    audio.pause();
     if (!tracks.length) { index = -1; audio.removeAttribute('src'); audio.load(); changed(); return; }
     index = ((i % tracks.length) + tracks.length) % tracks.length;
-    audio.src = `mimi-music://t/${tracks[index].id}`;
+    if (!isYt()) audio.src = `mimi-music://t/${tracks[index].id}`;
+    else { audio.removeAttribute('src'); audio.load(); }
   }
 
   async function play() {
     if (!tracks.length) return false;
     if (index < 0) load(0);
+    if (isYt()) { if (frame) cmd('play'); else mount(); return true; }
     wire();
     try { await audio.play(); return true; } catch { return false; }
   }
@@ -58,20 +88,20 @@ export function createMusic({ onChange }) {
       tracks = Array.isArray(list) ? list : [];
       const keep = tracks.findIndex((t) => t.id === playingId);
       if (keep >= 0) index = keep;
-      else if (playingId !== undefined) { audio.pause(); load(0); if (!tracks.length) return; }
+      else if (playingId !== undefined) { audio.pause(); unmount(); load(0); if (!tracks.length) return; }
       changed();
     },
     play,
-    pause() { audio.pause(); },
-    toggle() { return audio.paused ? play() : (audio.pause(), true); },
+    pause() { if (isYt()) cmd('pause'); else audio.pause(); },
+    toggle() { if (state().playing) { if (isYt()) cmd('pause'); else audio.pause(); return true; } return play(); },
     next() { if (tracks.length) { load(index + 1); return play(); } },
     prev() {
       if (!tracks.length) return;
-      if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+      if (!isYt() && audio.currentTime > 3) { audio.currentTime = 0; return; }
       load(index - 1); return play();
     },
     playId(id) { const i = tracks.findIndex((t) => t.id === id); if (i >= 0) { load(i); return play(); } },
-    setVolume(v) { audio.volume = Math.max(0, Math.min(1, v)); },
+    setVolume(v) { vol = Math.max(0, Math.min(1, v)); audio.volume = vol; cmd('volume', vol); },
     get volume() { return audio.volume; },
     get playing() { return state().playing; },
     get title() { return current()?.title || ''; },
