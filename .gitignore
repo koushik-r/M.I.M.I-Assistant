@@ -1,13 +1,9 @@
-__pycache__/
-*.pyc
+# client
+client/node_modules/
+client/dist/
+# server
+server/target/
+# secrets / local state
 config.yaml
 data/
-.pytest_cache/
-companion/publish/
-companion/**/bin/
-companion/**/obj/
-mimi/node_modules/
-launcher/bin/
-launcher/obj/
-launcher/out/
-mimi/dist/
+release/
