@@ -27,6 +27,8 @@ def main(argv=None) -> int:
     cp.add_argument("action", choices=["on", "off", "status", "quit", "setup"])
     cp.add_argument("--name", help="setup: the companion's name (e.g. Mimi)")
     cp.add_argument("--hotkey", help="setup: global hotkey, e.g. F8 or Control+Alt+C")
+    ms = sub.add_parser("music", help="control the companion's music player (she dances while it plays)")
+    ms.add_argument("action", choices=["play", "pause", "toggle", "next", "prev", "status"])
     sub.add_parser("start", help="start the dispatcher loop and Mimi in the background (what Mimi.exe runs)")
     sub.add_parser("stop", help="stop the dispatcher loop and Mimi (refuses while a card is running)")
     sub.add_parser("plan", help="preview env/branch resolution for queued cards (read-only)")
@@ -196,6 +198,19 @@ def main(argv=None) -> int:
                     note = " (it is not running, so nothing to turn off)"
                 log.info("companion switch set %s", a.action.upper())
                 print(f"companion {a.action.upper()}{note}")
+        except comp.CompanionError as e:
+            print(str(e), file=sys.stderr)
+            return 1
+    elif a.cmd == "music":
+        from . import companion as comp
+        try:
+            st = comp.status(cfg) if a.action == "status" else comp.music(cfg, a.action)
+            if st is None:
+                print("companion: not running")
+            else:
+                m = st.get("music") or {}
+                print(f"music: {'playing' if m.get('playing') else 'stopped'}"
+                      + (f" - {m['title']}" if m.get("title") else "") + f" ({m.get('count', 0)} song(s) in the playlist)")
         except comp.CompanionError as e:
             print(str(e), file=sys.stderr)
             return 1

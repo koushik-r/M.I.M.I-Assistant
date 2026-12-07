@@ -7,7 +7,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import gitops, switch
+from . import gitops, services, switch
 from .diagnose import explain
 from .manual import get_mode, get_poll_minutes
 from .queue_db import REMOVED, Queue
@@ -43,6 +43,7 @@ def _progress(cfg, r):
 def write_snapshot(cfg) -> None:
     try:
         q = Queue(cfg.db_path)
+        svc, svc_note = services.describe(cfg)
         blockers = q.blockers()
         data = {
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -54,6 +55,8 @@ def write_snapshot(cfg) -> None:
             "work_states": list(cfg.work_states),
             "fetch_states": list(cfg.states),
             "on_block": cfg.on_block,
+            "services": svc,
+            "services_note": svc_note,
             "cards": [{"number": r["number"], "type": r["type"], "title": r["title"],
                        "state": r["state"], "branch": r["branch"], "repo": r["repo"],
                        "reason": r["reason"], "summary": r["summary"], "approved": bool(r["approved"]),

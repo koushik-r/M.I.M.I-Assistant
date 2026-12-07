@@ -51,6 +51,16 @@ def set_enabled(cfg, enabled: bool) -> dict:
     return _call(cfg, "POST", "/power", {"on": bool(enabled)})
 
 
+MUSIC_ACTIONS = ("play", "pause", "toggle", "next", "prev")
+
+
+def music(cfg, action: str) -> dict:
+    """Play / pause / skip the companion's music player. Same local endpoint as set_enabled; never touches the queue."""
+    if action not in MUSIC_ACTIONS:
+        raise CompanionError(f"unknown music action: {action}")
+    return _call(cfg, "POST", "/music", {"action": action})
+
+
 def quit_app(cfg) -> None:
     _call(cfg, "POST", "/quit", {})
 
@@ -64,7 +74,7 @@ def launch(cfg) -> str:
     if is_running(cfg):
         return "already running"
     if not cfg.companion_dir:
-        return "not running and companion.dir is not set in config.yaml"
+        return "not running, and no companion folder is configured: start Mimi.exe (or `npm start` in mimi/) yourself"
     exe = electron_exe(cfg)
     if not exe.is_file():
         return f"not running and Electron is missing ({exe}); run `npm ci` in {cfg.companion_dir}"

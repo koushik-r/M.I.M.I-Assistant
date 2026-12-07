@@ -1,2 +1,0 @@
-C:\ado-claude-dispatcher\launcher\out\Mimi.pdb
-C:\ado-claude-dispatcher\launcher\out\Mimi.exe
