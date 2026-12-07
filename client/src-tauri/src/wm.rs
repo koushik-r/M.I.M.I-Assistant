@@ -275,7 +275,7 @@ pub struct WmConfig {
 fn defaults() -> Value {
     json!({ "orgUrl": "", "project": "", "auth": "pat", "environmentField": "Custom.AffectedEnvironment",
         "workItemTypes": ["User Story", "Story", "Defect", "Bug", "Issue"], "states": ["New", "Dev Queue", "Dev Doing", "Dev Testing"],
-        "workStates": ["New", "Dev Queue"], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45 })
+        "workStates": ["New", "Dev Queue"], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false })
 }
 
 fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -312,7 +312,7 @@ pub fn validate(v: &Value) -> Result<Value, String> {
     Ok(json!({ "orgUrl": org, "project": project, "auth": auth, "environmentField": env,
         "workItemTypes": list(&v["workItemTypes"], "Work item types")?, "states": list(&v["states"], "Fetched states")?, "workStates": list(&v["workStates"], "Worked-on states")?,
         "reposDir": folder(&v["reposDir"], "Repos folder")?, "dataDir": folder(&v["dataDir"], "Data folder")?, "onBlock": on_block,
-        "pollMinutes": int_in(&v["pollMinutes"], "Poll interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)? }))
+        "pollMinutes": int_in(&v["pollMinutes"], "Poll interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true }))
 }
 
 fn to_file(c: &Value) -> Value {
@@ -321,7 +321,7 @@ fn to_file(c: &Value) -> Value {
         "azure_devops": { "org_url": c["orgUrl"], "project": c["project"], "auth": c["auth"], "pat_env_var": PAT_VAR, "environment_field": c["environmentField"],
             "wiql": { "work_item_types": c["workItemTypes"], "states": c["states"], "work_states": c["workStates"] } },
         "paths": { "data_dir": data, "claude_project_dir": c["reposDir"] },
-        "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"] },
+        "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"] },
     })
 }
 
@@ -337,6 +337,7 @@ fn from_file(j: &Value) -> Value {
         "dataDir": if p["data_dir"].is_null() { json!("") } else { p["data_dir"].clone() },
         "onBlock": if q["on_block"] == "halt" { "halt" } else { "continue" },
         "pollMinutes": pick(&q["poll_interval_minutes"], "pollMinutes"), "cardTimeout": pick(&q["card_timeout_minutes"], "cardTimeout"),
+        "openPr": q["open_pr"] == true,
     })
 }
 

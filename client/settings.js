@@ -1,9 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const api = window.settings;
-const TABS = ['general', 'workManager', 'music'];
+const TABS = ['general', 'workManager', 'music', 'companion'];
 const PRESETS = [5, 15, 30, 60, 120, 180, 300, 480, 720, 1440];
 const presetLabel = (m) => (m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
-const FIELDS = ['name', 'hotkey', 'startState', 'backendUrl', 'backendTokenEnv', 'eventsFile', 'port'];
+const FIELDS = ['name', 'hotkey', 'startState', 'backendKind', 'backendUrl', 'backendModel', 'backendTokenEnv', 'eventsFile', 'port'];
+const LOCAL_URL = 'http://127.0.0.1:11434/v1/chat/completions';   // Ollama; LM Studio is http://localhost:1234/v1/chat/completions
 let data = null, formFilled = false;
 
 function el(tag, cls, text) {
@@ -43,8 +44,19 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !layer.hidden) hi
 const startTab = new URLSearchParams(location.search).get('settings');   // set when Mimi opens the window straight into Settings
 
 /* ---------- General ---------- */
+function syncAssistant() {
+  const local = $('backendKind').value === 'local';
+  $('modelRow').hidden = !local; $('tokenRow').hidden = local;
+  $('backendUrl').placeholder = local ? LOCAL_URL : 'https://…';
+  $('urlHelp').textContent = local
+    ? 'The model server on this computer. Empty uses Ollama (' + LOCAL_URL + '). LM Studio: http://localhost:1234/v1/chat/completions. Only this computer is allowed, so her chat never leaves it.'
+    : 'Her chat brain. Empty uses a few built-in offline replies.';
+  $('kindHelp').textContent = local ? 'Runs on your computer through an OpenAI-compatible server (Ollama, LM Studio). No API key needed.' : 'Her own JSON protocol, or a model running on this computer.';
+}
+$('backendKind').addEventListener('change', syncAssistant);
 function fillGeneral() {
-  for (const k of FIELDS) $(k).value = data.config[k] ?? '';
+  for (const k of FIELDS) $(k).value = data.config[k] ?? (k === 'backendKind' ? 'custom' : '');
+  syncAssistant();
   $('file').textContent = data.configFile || '%APPDATA%\\Mimi\\config.json';
   formFilled = true;
 }
@@ -131,15 +143,17 @@ $('pollSave').onclick = async () => {
 const DF = { orgUrl: 'd_orgUrl', project: 'd_project', reposDir: 'd_reposDir', dataDir: 'd_dataDir', workItemTypes: 'd_workItemTypes', states: 'd_states',
   workStates: 'd_workStates', environmentField: 'd_environmentField', onBlock: 'd_onBlock', cardTimeout: 'd_cardTimeout' };
 const LISTS = ['workItemTypes', 'states', 'workStates'];
-let wmDirty = false, dAuth = 'pat';
+let wmDirty = false, dAuth = 'pat', dPr = false;
 const dmsg = (text, cls = 'ok') => { $('dMsg').className = 'msg ' + cls; $('dMsg').textContent = text; };
 function fillWm() {
   const v = data.wmConfig.values;
   for (const [k, id] of Object.entries(DF)) $(id).value = LISTS.includes(k) ? (v[k] || []).join(', ') : (v[k] ?? '');
-  dAuth = v.auth;
+  dAuth = v.auth; dPr = !!v.openPr; renderPr();
 }
-const wmValues = () => ({ auth: dAuth, pollMinutes: data.wmConfig.values.pollMinutes, ...Object.fromEntries(Object.entries(DF).map(([k, id]) => [k, $(id).value])) });
+const wmValues = () => ({ auth: dAuth, openPr: dPr, pollMinutes: data.wmConfig.values.pollMinutes, ...Object.fromEntries(Object.entries(DF).map(([k, id]) => [k, $(id).value])) });
 for (const id of Object.values(DF)) { $(id).addEventListener('input', () => { wmDirty = true; }); $(id).addEventListener('change', () => { wmDirty = true; }); }
+function renderPr() { $('d_openPr').className = 'sw' + (dPr ? ' on' : ''); }
+$('d_openPr').onclick = () => { dPr = !dPr; wmDirty = true; renderPr(); };
 function authRows() {
   for (const b of $('d_auth').querySelectorAll('button')) b.className = b.dataset.v === dAuth ? 'sel' : '';
   $('patRow').hidden = dAuth !== 'pat'; $('azRow').hidden = dAuth !== 'az';
@@ -169,7 +183,7 @@ function renderWorkManagerConfig() {
   $('dFile').textContent = d.file;
   if (!wmDirty) fillWm();
   authRows();
-  $('patHelp').textContent = d.patSet ? 'A token is saved for your Windows user. Paste a new one to replace it.' : 'Needs Work Items (Read). Kept only in your Windows user settings, never in a file.';
+  $('patHelp').textContent = d.patSet ? 'A token is saved for your Windows user. Paste a new one to replace it.' : 'Needs Work Items (Read), plus Code (Read & write) if pull requests are on. Kept only in your Windows user settings, never in a file.';
   $('patClear').disabled = !d.patSet;
   const b = $('wmStatus'), run = data.wmRun.running;
   b.hidden = false;

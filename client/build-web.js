@@ -25,5 +25,6 @@ for (const page of ['status']) {
   fs.writeFileSync(path.join(out, `${page}.html`), h);
   fs.copyFileSync(path.join(__dirname, `${page}.js`), path.join(out, `${page}.js`));
 }
-fs.copyFileSync(path.join(__dirname, 'settings.js'), path.join(out, 'settings.js'));   // Settings is a layer inside the status page
+fs.copyFileSync(path.join(__dirname, 'settings.js'), path.join(out, 'settings.js'));
+fs.copyFileSync(path.join(__dirname, 'docs.js'), path.join(out, 'docs.js'));   // the Guide page   // Settings is a layer inside the status page
 console.log('web/ ready');

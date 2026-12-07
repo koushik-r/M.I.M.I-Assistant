@@ -6,6 +6,28 @@
 <link rel="stylesheet" href="theme.css">
 <script src="theme.js"></script>
 <style>
+  #docsLayer{position:fixed;inset:0;z-index:60;overflow:auto;background:var(--bg,#0b0d12);padding:18px 24px}
+  #docsLayer[hidden]{display:none}
+  #docsLayer .docs-screen{max-width:1100px}
+  #docsLayer .docs-body{display:grid;grid-template-columns:220px 1fr;gap:22px;align-items:start}
+  #docsLayer .docs-nav{position:sticky;top:0;display:flex;flex-direction:column;gap:4px;padding:8px;background:var(--panel);border:1px solid var(--border);border-radius:14px}
+  #docsLayer .docs-nav button{text-align:left;padding:9px 12px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-weight:600;cursor:pointer}
+  #docsLayer .docs-nav button:hover{color:var(--text);background:var(--row-hover)}
+  #docsLayer .docs-nav button.sel{color:#fff;background:var(--accent-strong)}
+  #docsLayer .docs-content{background:var(--panel);border:1px solid var(--border);border-radius:15px;box-shadow:var(--shadow);padding:6px 26px 22px;line-height:1.6;min-height:60vh}
+  #docsLayer h3{font-size:22px;margin:18px 0 8px;letter-spacing:-.2px}
+  #docsLayer h4{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:20px 0 6px}
+  #docsLayer p,#docsLayer li,#docsLayer dd{font-size:14px}
+  #docsLayer ul,#docsLayer ol{padding-left:22px;margin:6px 0}
+  #docsLayer li{margin:5px 0}
+  #docsLayer code{background:var(--field);border:1px solid var(--border);border-radius:6px;padding:1px 6px;font-size:12.5px}
+  #docsLayer a{color:var(--accent)}
+  #docsLayer dt{font-weight:700;margin-top:14px}
+  #docsLayer dd{margin:3px 0 0;color:var(--muted)}
+  #docsLayer .tiny{color:var(--muted);font-size:12.5px}
+  #docsLayer .doc-actions{margin:18px 0 6px}
+  #docsLayer .doc-actions button{padding:8px 16px;border:1px solid var(--accent);border-radius:9px;background:var(--accent-strong);color:#fff;font-weight:600;cursor:pointer}
+  @media (max-width:820px){#docsLayer .docs-body{grid-template-columns:1fr}#docsLayer .docs-nav{position:static;flex-direction:row;flex-wrap:wrap}}
   #settingsLayer{position:fixed;inset:0;z-index:60;overflow:auto;background:var(--bg,#0b0d12);padding:18px 24px}
   #settingsLayer[hidden]{display:none}
   :where(#settingsLayer) .sub{color:var(--muted);font-size:12px}
@@ -64,6 +86,7 @@
   :where(#settingsLayer) .empty{padding:22px;text-align:center;color:var(--muted)}
   :where(#settingsLayer) details#appSettings summary{cursor:pointer;color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;padding:8px 0}
   :where(#settingsLayer) details#appSettings summary:hover{color:var(--text)}
+  :where(#settingsLayer) h2.gh{margin-top:22px}
   :where(#settingsLayer) .settings-screen{max-width:1000px}
   :where(#settingsLayer) .settings-tabs .service-tab{justify-content:center;text-align:center}
 </style>
@@ -75,6 +98,7 @@
     <div class="top-actions">
       <span id="pill" class="status-chip gray">…</span>
       <button class="btn" id="viewToggle"><span id="viewIcon">▦</span><span id="viewLabel">Collage view</span></button>
+      <button class="btn icon secondary" id="docsBtn" title="Guide: set up Azure Boards, the Work Manager and music" aria-label="Guide">📖</button>
       <button class="btn icon secondary" id="gear" title="Settings" aria-label="Settings">⚙</button>
     </div>
   </header>
@@ -213,7 +237,7 @@
     <div><h2>Settings</h2><div class="muted" style="font-size:12px">Work Manager configuration <span id="where"></span></div></div>
     <button id="back" class="btn icon secondary" title="Back to the dashboard" aria-label="Close settings" style="width:40px;height:40px;padding:0;font-size:18px">×</button>
   </div>
-  <nav class="service-tabs settings-tabs"><button id="tabGeneral" class="service-tab active">General</button><button id="tabWorkManager" class="service-tab">Work Manager</button><button id="tabMusic" class="service-tab">Music</button></nav>
+  <nav class="service-tabs settings-tabs"><button id="tabGeneral" class="service-tab active">General</button><button id="tabWorkManager" class="service-tab">Work Manager</button><button id="tabMusic" class="service-tab">Music</button><button id="tabCompanion" class="service-tab">Companion</button></nav>
 
   <section id="general">
     <div class="settings-grid">
@@ -235,40 +259,18 @@
         <p class="tiny">Both services retain at least 35% of the available collage width.</p>
       </section>
     </div>
-  <details id="appSettings" style="margin-top:16px">
-    <summary>Mimi app settings (name, hotkey, size, connections)</summary>
-    <div class="card">
-      <div class="set"><div class="txt"><b>Name</b><span>What she is called in the tray and in chat.</span></div><input id="name" type="text" maxlength="40"></div>
-      <div class="set"><div class="txt"><b>Hotkey</b><span>Turns her on and off, e.g. Control+I or F8. Leave empty for none.</span></div><input id="hotkey" type="text" maxlength="40"></div>
-      <div class="set"><div class="txt"><b>When the app starts</b><span>Last state, always on, or always off.</span></div>
-        <select id="startState"><option value="last">Same as last time</option><option value="on">On</option><option value="off">Off</option></select></div>
-      <div class="set"><div class="txt"><b>Size</b><span>Applies at once.</span></div>
-        <div class="seg" id="size"><button data-v="0.7">Small</button><button data-v="1">Medium</button><button data-v="1.35">Large</button></div></div>
-      <div class="set"><div class="txt"><b>Movement</b><span>Applies at once.</span></div>
-        <select id="roam"><option value="floor">Walk along the bottom</option><option value="anywhere">Roam the whole screen</option><option value="follow">Follow my mouse</option><option value="stay">Stay put</option></select></div>
-    </div>
-    <h2>Connections</h2>
-    <div class="card">
-      <div class="set"><div class="txt"><b>Assistant URL</b><span>Her chat brain. Empty uses a few built-in offline replies.</span></div><input id="backendUrl" class="wide" type="text" placeholder="https://…"></div>
-      <div class="set"><div class="txt"><b>Token variable</b><span>Name of the environment variable holding its token (never the token itself).</span></div><input id="backendTokenEnv" class="wide" type="text"></div>
-      <div class="set"><div class="txt"><b>Events file</b><span>Where the Work Manager writes card alerts. Leave empty to use the Work Manager's data folder (recommended). Restart needed.</span></div><input id="eventsFile" class="wide" type="text" placeholder="(automatic)"></div>
-      <div class="set"><div class="txt"><b>Local port</b><span>Where the Work Manager talks to her (1024-65535). Restart needed.</span></div><input id="port" class="num2" type="number" min="1024" max="65535"></div>
-    </div>
-    <div class="bar"><button id="saveGeneral">Save</button><span id="saveMsg" class="msg"></span></div>
-    <div class="sub">These are saved for your Windows user only, in <span id="file"></span>.</div>
-    <h2>Updates</h2>
+    <h2 class="gh">Updates</h2>
     <div class="card">
       <div class="set"><div class="txt"><b>Mimi <span id="ver"></span></b><span id="updText">Checks GitHub for new releases.</span></div><button id="updCheck">Check for updates</button><button id="updInstall" class="danger" hidden>Install</button></div>
       <div class="set"><div class="txt"><b>Check automatically</b><span>Once a day, and the pet tells you when a new version is out.</span></div><button id="swUpdates" class="sw"><i></i></button></div>
       <div class="bar"><span id="updMsg" class="msg"></span></div>
     </div>
-    <h2>Delete app data</h2>
+    <h2 class="gh">Delete app data</h2>
     <div class="card">
       <div class="set"><div class="txt"><b>Delete Mimi's data</b><span>Removes your settings, playlist, companion models and saved Azure DevOps token, then closes Mimi. Asks for confirmation first.</span></div><button id="delData" class="danger">Delete…</button></div>
       <div class="set"><div class="txt"><b>Also delete the Work Manager's queue and logs</b><span>The summary file, run log and flags in its data folder. Your repos are never touched.</span></div><input id="delWork" type="checkbox"></div>
       <div class="bar"><span id="delMsg" class="msg"></span></div>
     </div>
-  </details>
   </section>
 
   <section id="workManager" hidden>
@@ -285,7 +287,7 @@
       <div class="set"><div class="txt"><b>Project</b><span>The Azure DevOps project that holds your cards.</span></div><input id="d_project" class="wide" type="text"></div>
       <div class="set"><div class="txt"><b>Sign in with</b><span>An access token (PAT), or your Azure account through the Azure CLI.</span></div>
         <div class="seg" id="d_auth"><button data-v="pat">Access token</button><button data-v="az">Azure sign-in</button></div></div>
-      <div class="set" id="patRow"><div class="txt"><b>Personal access token</b><span id="patHelp">Needs Work Items (Read). Kept only in your Windows user settings, never in a file.</span></div>
+      <div class="set" id="patRow"><div class="txt"><b>Personal access token</b><span id="patHelp">Needs Work Items (Read), plus Code (Read &amp; write) if pull requests are on. Kept only in your Windows user settings, never in a file.</span></div>
         <input id="patInput" class="mid" type="password" autocomplete="off" placeholder="Paste your token"><button id="patSave">Save token</button><button id="patClear" class="ghost">Remove</button></div>
       <div class="set" id="azRow"><div class="txt"><b>Azure sign-in</b><span id="azHelp">Opens a terminal where you sign in with <code>az login</code>. Needs the Azure CLI.</span></div>
         <button id="azLogin">Sign in…</button><button id="azCheck" class="ghost">Check</button></div>
@@ -296,7 +298,7 @@
       <div class="set"><div class="txt"><b>Data folder</b><span>Where the Work Manager keeps its queue and logs. Leave empty for the default.</span></div><input id="d_dataDir" class="wide" type="text" placeholder="(default)"><button class="ghost" id="d_dataBrowse">Browse…</button></div>
     </div>
     <h2>Repos</h2>
-    <div id="noSvc" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a Work Manager</b><span>Open Mimi app settings below and clear the Events file, then restart.</span></div></div></div>
+    <div id="noSvc" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a Work Manager</b><span>Open the Companion tab, clear the Events file, then restart.</span></div></div></div>
     <div id="svcBody">
       <div class="sub" style="margin-bottom:10px">One block per service (repo) the Work Manager works in. Press <b>Save Work Manager settings</b> to apply; the Work Manager then picks changes up within 30 seconds, no restart. Services listed in <b>config.yaml</b> can be disabled or re-pointed here; ones you add are kept in <span id="svcFile"></span>.</div>
       <div class="card" id="svcFound" hidden></div>
@@ -312,11 +314,12 @@
       <div class="set"><div class="txt"><b>When a card needs you</b><span>Wait for you and carry on with the others, or stop the whole queue.</span></div>
         <select id="d_onBlock"><option value="continue">Carry on with the others</option><option value="halt">Stop the queue</option></select></div>
       <div class="set"><div class="txt"><b>Card timeout</b><span>Minutes before a running card is given up on.</span></div><input id="d_cardTimeout" class="num2" type="number" min="1" max="1440"><span class="sub">min</span></div>
+      <div class="set"><div class="txt"><b>Open a pull request when a card is done</b><span>After the branch is pushed, the Work Manager opens a pull request into the card's base branch and links the card. Off by default. Needs Code (Read &amp; write) on your token or sign-in. Azure Repos only. It never merges.</span></div><button class="sw" id="d_openPr" type="button" aria-label="Open a pull request when a card is done"></button></div>
     </div>
     <div class="bar"><button id="dSave">Save Work Manager settings</button><span id="dMsg" class="msg"></span></div>
     <div class="sub" style="margin-bottom:14px">Saved for your Windows user in <span id="dFile"></span>. The Work Manager reads these when it starts (the poll interval and services apply live), so press <b>Restart</b> above after changing them.</div>
     <h2>Running Work Manager</h2>
-    <div id="noWm" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a Work Manager</b><span>Open Mimi app settings below and clear the Events file, then restart.</span></div></div></div>
+    <div id="noWm" class="card" hidden><div class="set"><div class="txt"><b>Not linked to a Work Manager</b><span>Open the Companion tab, clear the Events file, then restart.</span></div></div></div>
     <div id="wmBody">
       <div class="card">
         <div class="set"><div class="txt"><b>Card selection</b><span id="modeHelp"></span></div>
@@ -343,6 +346,7 @@
         <div class="bar" style="margin-top:10px"><button id="ytSave" class="primary">Save key</button><span id="ymsg" class="msg"></span></div>
         <p class="tiny">Free. In Google Cloud Console create a project, enable <b>YouTube Data API v3</b>, then Credentials &rarr; Create credentials &rarr; API key. The free quota allows about 100 searches a day; repeat searches are saved and cost nothing. You can also set the <code>YOUTUBE_API_KEY</code> environment variable instead. YouTube songs play in YouTube's own player, so its ads can appear.</p>
       </section>
+
       <section class="panel settings-card">
         <h3>Playback</h3>
         <div class="setting-row"><label for="sVol">Volume (shared with the player beside her)</label><input id="sVol" type="range" min="0" max="1" step="0.05" style="width:100%"></div>
@@ -351,9 +355,195 @@
       </section>
     </div>
   </section>
+  <section id="companion" hidden>
+    <h2 class="gh" style="margin-top:4px">Her</h2>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Name</b><span>What she is called in the tray and in chat.</span></div><input id="name" type="text" maxlength="40"></div>
+      <div class="set"><div class="txt"><b>Hotkey</b><span>Turns her on and off, e.g. Control+I or F8. Leave empty for none.</span></div><input id="hotkey" type="text" maxlength="40"></div>
+      <div class="set"><div class="txt"><b>When the app starts</b><span>Last state, always on, or always off.</span></div>
+        <select id="startState"><option value="last">Same as last time</option><option value="on">On</option><option value="off">Off</option></select></div>
+      <div class="set"><div class="txt"><b>Size</b><span>Applies at once.</span></div>
+        <div class="seg" id="size"><button data-v="0.7">Small</button><button data-v="1">Medium</button><button data-v="1.35">Large</button></div></div>
+      <div class="set"><div class="txt"><b>Movement</b><span>Applies at once.</span></div>
+        <select id="roam"><option value="floor">Walk along the bottom</option><option value="anywhere">Roam the whole screen</option><option value="follow">Follow my mouse</option><option value="stay">Stay put</option></select></div>
+    </div>
+    <h2>Assistant (her chat brain)</h2>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Type</b><span id="kindHelp">Her own JSON protocol, or a model running on this computer.</span></div>
+        <select id="backendKind"><option value="custom">Custom endpoint</option><option value="local">Local model (Ollama, LM Studio)</option></select></div>
+      <div class="set"><div class="txt"><b>Assistant URL</b><span id="urlHelp">Her chat brain. Empty uses a few built-in offline replies.</span></div><input id="backendUrl" class="wide" type="text" placeholder="https://…"></div>
+      <div class="set" id="modelRow" hidden><div class="txt"><b>Model</b><span>The model name, as your server lists it. For Ollama run <code>ollama list</code>, e.g. <code>llama3.2</code>.</span></div><input id="backendModel" class="mid" type="text" placeholder="llama3.2"></div>
+      <div class="set" id="tokenRow"><div class="txt"><b>Token variable</b><span>Name of the environment variable holding its token (never the token itself).</span></div><input id="backendTokenEnv" class="wide" type="text"></div>
+    </div>
+    <h2>Connections</h2>
+    <div class="card">
+      <div class="set"><div class="txt"><b>Events file</b><span>Where the Work Manager writes card alerts. Leave empty to use the Work Manager's data folder (recommended). Restart needed.</span></div><input id="eventsFile" class="wide" type="text" placeholder="(automatic)"></div>
+      <div class="set"><div class="txt"><b>Local port</b><span>Where the Work Manager talks to her (1024-65535). Restart needed.</span></div><input id="port" class="num2" type="number" min="1024" max="65535"></div>
+    </div>
+    <div class="bar"><button id="saveGeneral">Save</button><span id="saveMsg" class="msg"></span></div>
+    <div class="sub">These are saved for your Windows user only, in <span id="file"></span>.</div>
+  </section>
   <footer class="app-footer"><span>WORK MANAGER · SETTINGS</span><span>THEME APPLIES TO EVERY WINDOW</span></footer>
 </div>
 </div>
+<div id="docsLayer" hidden>
+<div class="app docs-screen">
+  <div class="settings-head">
+    <div><h2>Guide</h2><div class="muted" style="font-size:12px">How to set up Azure Boards, the Work Manager and music</div></div>
+    <button id="docsClose" class="btn icon secondary" title="Back to the dashboard" aria-label="Close guide" style="width:40px;height:40px;padding:0;font-size:18px">×</button>
+  </div>
+  <div class="docs-body">
+    <nav class="docs-nav" aria-label="Guide sections">
+      <button data-doc="start" class="sel">Getting started</button>
+      <button data-doc="azure">Connect Azure Boards</button>
+      <button data-doc="cards">How cards get worked</button>
+      <button data-doc="pr">Pull requests</button>
+      <button data-doc="music">Music</button>
+      <button data-doc="companion">Her chat brain</button>
+      <button data-doc="help">Troubleshooting</button>
+    </nav>
+    <div class="docs-content">
+
+      <article data-doc="start">
+        <h3>Getting started</h3>
+        <p>Mimi has two parts. <b>Mimi</b> is the desktop pet. The <b>Work Manager</b> picks up the Azure Boards cards assigned to you, works on each one in your local repos with Claude Code, and tells you how it went.</p>
+        <ol>
+          <li><b>Connect Azure Boards</b>: organization, project and a sign-in. <a href="#" data-goto="azure">Show me how</a></li>
+          <li><b>Add your repos</b>: pick the folder that holds them, then add each repo as <i>backend</i> or <i>ui</i>.</li>
+          <li><b>Start the Work Manager</b>. It checks Azure DevOps on a timer and works through the queue.</li>
+          <li>Optional: <a href="#" data-goto="pr">pull requests</a>, <a href="#" data-goto="music">music</a>, and <a href="#" data-goto="companion">a local model for her chat</a>.</li>
+        </ol>
+        <div class="doc-actions"><button data-settings="workManager" class="primary">Open Settings, Work Manager</button></div>
+        <p class="tiny">Settings has four tabs: <b>General</b> (theme, layout, updates, delete data), <b>Work Manager</b>, <b>Music</b> and <b>Companion</b> (her name, hotkey, size, movement and chat brain).</p>
+      </article>
+
+      <article data-doc="azure" hidden>
+        <h3>Connect Azure Boards</h3>
+        <p>Open <b>Settings, Work Manager</b>. The banner at the top lists what is still missing and turns green when setup is complete.</p>
+        <h4>1. Organization and project</h4>
+        <ul>
+          <li><b>Organization URL</b>: <code>https://dev.azure.com/your-organization</code> (an <code>https://your-organization.visualstudio.com</code> address also works).</li>
+          <li><b>Project</b>: the exact project name that holds your cards.</li>
+        </ul>
+        <h4>2. Sign in</h4>
+        <p>Pick one under <b>Sign in with</b>.</p>
+        <ul>
+          <li><b>Access token (PAT)</b>. In Azure DevOps open <i>User settings, Personal access tokens, New token</i>. Give it <b>Work Items: Read</b>, and add <b>Code: Read &amp; write</b> if you want <a href="#" data-goto="pr">pull requests</a>. Paste it into <b>Personal access token</b> and press <b>Save token</b>. It is stored only in your Windows user settings, never in a file. <b>Remove</b> deletes it.</li>
+          <li><b>Azure sign-in</b>. Needs the Azure CLI (<code>learn.microsoft.com/cli/azure/install-azure-cli</code>). Press <b>Sign in…</b>, finish in the terminal that opens, then press <b>Check</b>.</li>
+        </ul>
+        <h4>3. Folders and repos</h4>
+        <ul>
+          <li><b>Repos folder</b>: the folder that holds your repos. <b>Browse…</b> to pick it.</li>
+          <li><b>Repos</b>: press <b>Add repos from a folder…</b> to find them, or <b>Add one repo…</b>. Mark each as <i>backend</i> or <i>ui</i>. Changes to the list are picked up within 30 seconds.</li>
+          <li><b>Data folder</b>: where the queue and logs live. Leave it empty for the default.</li>
+        </ul>
+        <h4>4. Which cards</h4>
+        <ul>
+          <li><b>Work item types</b>: the types to fetch (Story, Defect, Bug, Issue by default).</li>
+          <li><b>States to show</b>: cards in these states are fetched and shown. <b>States to work on</b>: only cards in these states are worked on.</li>
+          <li><b>Environment field</b>: the work item field that says which environment a card is for (default <code>Custom.AffectedEnvironment</code>). It decides the base branch, see <a href="#" data-goto="cards">How cards get worked</a>.</li>
+          <li><b>When a card needs you</b>: wait for you and carry on with the others, or stop the queue.</li>
+          <li><b>Card timeout</b>: minutes before a running card is given up on.</li>
+        </ul>
+        <p>Press <b>Save Work Manager settings</b>, then <b>Start</b>. After changing settings later, press <b>Restart</b> (the poll interval and repos apply live). Turn on <b>Start with Mimi</b> to have it start by itself.</p>
+        <div class="doc-actions"><button data-settings="workManager" class="primary">Open Settings, Work Manager</button></div>
+      </article>
+
+      <article data-doc="cards" hidden>
+        <h3>How cards get worked</h3>
+        <ol>
+          <li><b>Poll.</b> Every poll interval the Work Manager fetches the cards assigned to you in the states you chose. Change the interval under <i>Running Work Manager, Poll interval</i>; it applies within 30 seconds.</li>
+          <li><b>Pick.</b> <b>Auto</b> works every queued card, Story first, then Bug, Defect and Issue. <b>Manual</b> works a card only after you approve it in the Work Manager window.</li>
+          <li><b>Branch.</b> The card's environment chooses the base branch: <b>Dev</b> from <code>develop</code>; <b>UAT</b> (and Production, which is treated as UAT) from <code>uat</code>; <b>Staging</b> (QA) from <code>staging</code> in <i>backend</i> repos and <code>master</code> in <i>ui</i> repos. With no environment on the card, the type's default is used. The new branch is named <code>story/1234-short-title</code> (or <code>bug/</code>, <code>defect/</code>, <code>issue/</code>).</li>
+          <li><b>Work.</b> Claude Code works in your repo, one card at a time, and may only <b>commit locally</b>. It cannot push, fetch, change git config or reach the network.</li>
+          <li><b>Check.</b> The Work Manager verifies that no protected branch (develop, staging, uat, master) moved, no other repo changed, and the new branch has commits and descends from the right base.</li>
+          <li><b>Push.</b> Only that one branch is pushed. With <a href="#" data-goto="pr">pull requests</a> on, a pull request is then opened.</li>
+          <li><b>Report.</b> The result shows in the Work Manager window and Mimi tells you.</li>
+        </ol>
+        <h4>Statuses</h4>
+        <ul>
+          <li><b>Queued</b> waiting its turn. <b>Running</b> being worked on now.</li>
+          <li><b>Done</b> pushed and verified.</li>
+          <li><b>Needs your input</b> Claude needs access, a clarification, details or a decision. Answer in the card's panel and it carries on.</li>
+          <li><b>Skipped</b> left alone on purpose, for example the card already has a branch or a linked pull request.</li>
+          <li><b>Failed</b> something went wrong. The reason is shown on the card.</li>
+        </ul>
+        <p class="tiny">Turning the Work Manager off never interrupts a card that is already running.</p>
+      </article>
+
+      <article data-doc="pr" hidden>
+        <h3>Pull requests</h3>
+        <p>The Work Manager can open a pull request for you as the last step of a card. It is <b>off by default</b>.</p>
+        <h4>Turn it on</h4>
+        <ol>
+          <li>Open <b>Settings, Work Manager, Work items</b>.</li>
+          <li>Turn on <b>Open a pull request when a card is done</b>.</li>
+          <li>Press <b>Save Work Manager settings</b>, then <b>Restart</b>.</li>
+          <li>Make sure your token has <b>Code: Read &amp; write</b> (or your Azure sign-in account may create pull requests in the repo).</li>
+        </ol>
+        <h4>What it does</h4>
+        <ul>
+          <li>Only after the branch was pushed and verified.</li>
+          <li>Opens a pull request from the card's branch into its base branch (for example <code>story/1234-fix</code> into <code>develop</code>). The title is <code>#1234 Card title</code>, the description holds Claude's summary, and the card is linked to it.</li>
+          <li>The link to the pull request is added to the card's summary.</li>
+          <li><b>It never merges, approves or sets auto-complete.</b> You review it as usual.</li>
+        </ul>
+        <h4>When it can't</h4>
+        <p>The card is still <b>Done</b> and its summary says why: no permission (HTTP 401 or 403), the repo's <code>origin</code> is not an Azure Repos remote (GitHub is not supported), or a pull request for that branch already exists.</p>
+        <div class="doc-actions"><button data-settings="workManager" class="primary">Open Settings, Work Manager</button></div>
+      </article>
+
+      <article data-doc="music" hidden>
+        <h3>Music</h3>
+        <p>Open the <b>Music</b> service in this window, or right-click Mimi and choose <b>Music</b>. Search for songs, build a playlist and play, pause, skip. She stops roaming and dances to the beat.</p>
+        <h4>Get a free YouTube API key</h4>
+        <ol>
+          <li>In Google Cloud Console (<code>console.cloud.google.com</code>) create a project.</li>
+          <li>Enable <b>YouTube Data API v3</b> for it.</li>
+          <li><i>Credentials, Create credentials, API key</i>, and copy the key.</li>
+          <li>In Mimi open <b>Settings, Music</b>, paste it into <b>YouTube API key</b> and press <b>Save key</b>. (You can use the <code>YOUTUBE_API_KEY</code> environment variable instead.)</li>
+        </ol>
+        <p class="tiny">The free quota is about 100 searches a day. Searches are cached for 7 days, so repeats cost nothing. Only video ids, titles and channels are saved. Songs stream from YouTube while they play and nothing is downloaded. YouTube's own player is used, so its ads can appear.</p>
+        <p><b>Volume</b> is under <b>Settings, Music, Playback</b> and is shared with the player beside her.</p>
+        <div class="doc-actions"><button data-settings="music" class="primary">Open Settings, Music</button></div>
+      </article>
+
+      <article data-doc="companion" hidden>
+        <h3>Her chat brain</h3>
+        <p>Double-click Mimi to chat. With nothing set up she gives a few built-in offline replies. Connect a brain under <b>Settings, Companion, Assistant</b>. There are two types.</p>
+        <h4>Local model (no API key)</h4>
+        <p>Runs on your own computer, so nothing is sent anywhere. It talks to any OpenAI-compatible server, such as Ollama or LM Studio.</p>
+        <ol>
+          <li>Install Ollama (<code>ollama.com</code>) and run <code>ollama pull llama3.2</code> (or any model you like). Keep it running.</li>
+          <li>In Settings, Companion set <b>Type</b> to <b>Local model</b>, enter the <b>Model</b> name (see <code>ollama list</code>) and leave the URL empty to use Ollama's default <code>http://127.0.0.1:11434/v1/chat/completions</code>.</li>
+          <li>For LM Studio start its local server and use <code>http://localhost:1234/v1/chat/completions</code> with the model name it shows.</li>
+          <li>Press <b>Save</b> and say hi.</li>
+        </ol>
+        <p class="tiny">Only addresses on this computer (<code>localhost</code>, <code>127.0.0.1</code>) are allowed for a local model. Pictures you attach go to the model only if it can see images.</p>
+        <h4>Custom endpoint</h4>
+        <p>Your own service. She sends <code>POST</code> with <code>{ "message", "image", "history" }</code> and expects <code>{ "response", "emotion", "gesture" }</code> (or plain text with tags such as <code>[happy] [wave]</code>). Put the name of the environment variable that holds its token in <b>Token variable</b>.</p>
+        <div class="doc-actions"><button data-settings="companion" class="primary">Open Settings, Companion</button></div>
+      </article>
+
+      <article data-doc="help" hidden>
+        <h3>Troubleshooting</h3>
+        <dl>
+          <dt>The banner says setup is still needed</dt><dd>It lists what is missing: organization URL, project, environment field, repos folder, or a token. Fill those in and save.</dd>
+          <dt>"The Work Manager program was not found"</dt><dd>Build it once with <code>npm run build:work-manager</code> in the <code>client</code> folder, then reopen Settings.</dd>
+          <dt>HTTP 401 or 403 from Azure DevOps</dt><dd>The token expired or lacks a permission. Make a new one with Work Items: Read (and Code: Read &amp; write for pull requests), or sign in again with the Azure CLI and press <b>Check</b>.</dd>
+          <dt>No cards appear</dt><dd>Check the project name, that cards are assigned to you, and that their state is in <b>States to show</b>. The poll interval may not have elapsed yet.</dd>
+          <dt>A card shows Skipped</dt><dd>It already has a branch or a linked pull request, or its environment can't be mapped to a base branch. The reason is on the card.</dd>
+          <dt>A pull request was not opened</dt><dd>Read the note in the card's summary. See <a href="#" data-goto="pr">Pull requests</a>.</dd>
+          <dt>She doesn't answer chat</dt><dd>For a local model make sure Ollama or LM Studio is running and the model name matches. Her reply says whether she can't reach it or doesn't know the model.</dd>
+          <dt>Changed the port or events file</dt><dd>Those two need a restart of Mimi.</dd>
+        </dl>
+      </article>
+
+    </div>
+  </div>
+</div>
+</div>
 <script src="status.js"></script>
+<script src="docs.js"></script>
 <script type="module" src="settings.js"></script>
 </body></html>

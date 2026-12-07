@@ -54,7 +54,7 @@ pub fn show_music(ctx: &Arc<Ctx>) {   // the Music service lives in the Work Man
 }
 
 fn tab_ok(t: &Option<String>) -> Option<&'static str> {
-    match t.as_deref() { Some("general") => Some("general"), Some("workManager") => Some("workManager"), Some("music") => Some("music"), _ => None }
+    match t.as_deref() { Some("general") => Some("general"), Some("workManager") => Some("workManager"), Some("music") => Some("music"), Some("companion") => Some("companion"), _ => None }
 }
 
 #[tauri::command]
@@ -82,8 +82,8 @@ pub fn ready(w: WebviewWindow, ctx: C) {
 #[tauri::command]
 pub async fn ask(w: WebviewWindow, ctx: C<'_>, payload: Value) -> Result<Value, String> {
     if !is_main(&w) { return Ok(Value::Null); }
-    let (name, url, env) = { let c = ctx.config.lock().unwrap(); (c.name.clone(), c.backend_url.clone(), c.backend_token_env.clone()) };
-    Ok(crate::brain::ask(&payload, &name, &url, &env))
+    let (name, url, env, kind, model) = { let c = ctx.config.lock().unwrap(); (c.name.clone(), c.backend_url.clone(), c.backend_token_env.clone(), c.backend_kind.clone(), c.backend_model.clone()) };
+    Ok(crate::brain::ask(&payload, &name, &url, &env, &kind, &model))
 }
 
 /// Make the overlay click-through (or not). tao's own `set_ignore_cursor_events(false)` also strips
