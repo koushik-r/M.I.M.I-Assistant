@@ -51,6 +51,53 @@ pub fn default_data_dir() -> PathBuf {
     base.join("Mimi").join("data")
 }
 
+/// The user's own environment variables (HKCU\Environment), edited through the registry API directly.
+#[cfg(windows)]
+mod userenv {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+
+    fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+
+    fn open(access: u32) -> Option<HKEY> {
+        let mut k: HKEY = null_mut();
+        (unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, wide("Environment").as_ptr(), 0, access, &mut k) } == ERROR_SUCCESS).then_some(k)
+    }
+    fn announce() {
+        let area = wide("Environment");
+        unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, area.as_ptr() as isize, SMTO_ABORTIFHUNG, 2000, null_mut()) };
+    }
+    pub fn exists(name: &str) -> bool {
+        let Some(k) = open(KEY_QUERY_VALUE) else { return false };
+        let r = unsafe { RegQueryValueExW(k, wide(name).as_ptr(), null(), null_mut(), null_mut(), null_mut()) } == ERROR_SUCCESS;
+        unsafe { RegCloseKey(k) };
+        r
+    }
+    pub fn set(name: &str, value: &str) -> bool {
+        let Some(k) = open(KEY_SET_VALUE) else { return false };
+        let v = wide(value);
+        let r = unsafe { RegSetValueExW(k, wide(name).as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32) } == ERROR_SUCCESS;
+        unsafe { RegCloseKey(k) };
+        if r { announce(); }
+        r
+    }
+    pub fn remove(name: &str) -> bool {
+        let Some(k) = open(KEY_SET_VALUE) else { return false };
+        let r = unsafe { RegDeleteValueW(k, wide(name).as_ptr()) };
+        unsafe { RegCloseKey(k) };
+        announce();
+        r == ERROR_SUCCESS || r == 2   // 2: it was not there
+    }
+}
+#[cfg(not(windows))]
+mod userenv {
+    pub fn exists(_: &str) -> bool { false }
+    pub fn set(_: &str, _: &str) -> bool { false }
+    pub fn remove(_: &str) -> bool { true }
+}
+
 pub struct Wm {
     pub dir: PathBuf,              // the Work Manager's data folder (next to the events file)
     pat: Mutex<Option<bool>>,
@@ -166,31 +213,23 @@ impl Wm {
     }
 
     pub fn pat_status(&self) -> bool {
-        let mut c = Command::new("reg");
-        c.args(["query", "HKCU\\Environment", "/v", PAT_VAR]).stdout(Stdio::null()).stderr(Stdio::null());
-        let ok = hide(&mut c).status().map(|s| s.success()).unwrap_or(false);
+        let ok = userenv::exists(PAT_VAR);
         *self.pat.lock().unwrap() = Some(ok);
         ok
     }
     pub fn cached_pat_set(&self) -> Option<bool> { *self.pat.lock().unwrap() }
 
-    fn ps(script: &str, stdin: &str) -> bool {
-        use std::io::Write;
-        let mut c = Command::new("powershell.exe");
-        c.args(["-NoProfile", "-NonInteractive", "-Command", &script.replace("{VAR}", PAT_VAR)]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
-        let Ok(mut child) = hide(&mut c).spawn() else { return false };
-        if let Some(mut si) = child.stdin.take() { let _ = si.write_all(stdin.as_bytes()); }
-        child.wait().map(|s| s.success()).unwrap_or(false)
-    }
     pub fn set_pat(&self, token: &str) -> Result<(), String> {
         let t = token.trim();
         if t.is_empty() || t.len() > 300 || t.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("That does not look like a token (no spaces or line breaks)".into()); }
-        if !Self::ps("[Environment]::SetEnvironmentVariable('{VAR}', ([Console]::In.ReadToEnd()).Trim(), 'User')", t) { return Err("Could not save the token to your Windows user environment".into()); }
+        if !userenv::set(PAT_VAR, t) { return Err("Could not save the token to your Windows user environment".into()); }
+        std::env::set_var(PAT_VAR, t);   // a Work Manager started from this app picks it up without a restart
         *self.pat.lock().unwrap() = Some(true);
         Ok(())
     }
     pub fn clear_pat(&self) -> Result<(), String> {
-        if !Self::ps("[Environment]::SetEnvironmentVariable('{VAR}', $null, 'User')", "") { return Err("Could not remove the token".into()); }
+        if !userenv::remove(PAT_VAR) { return Err("Could not remove the token".into()); }
+        std::env::remove_var(PAT_VAR);
         *self.pat.lock().unwrap() = Some(false);
         Ok(())
     }
@@ -484,6 +523,18 @@ impl Wm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn user_env_roundtrip() {
+        let n = format!("MIMI_TEST_VAR_{}", std::process::id());
+        assert!(!userenv::exists(&n));
+        assert!(userenv::set(&n, "abc 123"));
+        assert!(userenv::exists(&n));
+        assert!(userenv::remove(&n));
+        assert!(!userenv::exists(&n));
+        assert!(userenv::remove(&n));
+    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("mimi-wm-{name}-{}", std::process::id()));

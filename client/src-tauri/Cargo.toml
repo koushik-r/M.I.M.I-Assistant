@@ -12,6 +12,7 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "2", features = ["json"] }
+sha2 = "0.10"
 tiny_http = "0.12"
 regex = "1"
 tauri-plugin-dialog = "2"
