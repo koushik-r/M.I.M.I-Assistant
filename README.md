@@ -21,13 +21,20 @@ There is no database, no Python and no .NET. Everything is plain files, and ever
 
 ## Install
 
-Sign in to GitHub once (`gh auth login`, or set `GITHUB_TOKEN` to a token that can read the repo; not needed if the repo is public), then:
+No account, token or clone needed. In PowerShell:
 
 ```powershell
-gh release download -R koushik-r/M.I.M.I-Assistant -p install.ps1 -O - | iex
+irm https://github.com/koushik-r/M.I.M.I-Assistant/releases/latest/download/install.ps1 | iex
 ```
 
-It downloads the latest release's `Mimi-Setup.exe`, checks it against `SHA256SUMS`, installs it for your user only (no administrator rights, `%LOCALAPPDATA%\Mimi`) and puts `mimi-work-manager` on your PATH. Options when saved as a file: `-Version v1.2.0`, `-Uninstall` (your data stays).
+It downloads the latest release's `Mimi-Setup.exe`, checks it against `SHA256SUMS`, installs it for your user only (no administrator rights, `%LOCALAPPDATA%\Mimi`), puts `mimi-work-manager` on your PATH and starts Mimi. The first run opens **Settings** so you can connect Azure DevOps (organization URL, project, repos folder and your token); there are no config or env files to write.
+
+Other options (save the script, then run it): `.\install.ps1 -Version v1.2.0` for a specific release, `.\install.ps1 -Uninstall` to remove Mimi (your data stays; use Settings, General, **Delete app data** to remove that too). You can also just download `Mimi-Setup.exe` from the [Releases](https://github.com/koushik-r/M.I.M.I-Assistant/releases) page.
+
+Windows may warn about an unknown publisher until the installer is code-signed; the checksum is verified either way.
+
+### Updates
+Mimi checks GitHub for a newer release 30 seconds after start and then once a day (turn it off in Settings, General, **Updates**). When one is found the pet tells you and the tray shows **Update to vX.Y.Z…**. In Settings, General, **Updates** you can **Check for updates** and **Install**: the installer is downloaded from the release, checked against its `SHA256SUMS`, run silently, and Mimi restarts. Only that repository's releases are used, and the Work Manager keeps its settings and data. A running Work Manager keeps using the old build until you restart it from Settings.
 
 ## Use
 
@@ -79,7 +86,7 @@ Code map (`server/src`): `main.rs` (CLI), `config.rs` `services.rs` `azauth.rs` 
 
 ## Build from source
 
-Windows only. Needs Node.js 22+, Rust (stable) and WebView2 (part of Windows 11).
+Windows only. Needs Node.js 22+, Rust (the repo's `rust-toolchain.toml` selects the MSVC toolchain), the Visual Studio **Desktop development with C++** workload (MSVC build tools and Windows SDK) and WebView2 (part of Windows 11).
 
 ```powershell
 cd client
@@ -89,6 +96,9 @@ npm run app:dev              # run the app from source
 npm run app:build            # NSIS installer in <target dir>\release\bundle\nsis
 ```
 
-If the project path contains spaces, set `CARGO_TARGET_DIR` to a folder without spaces first (the Windows resource compiler cannot handle them), e.g. `$env:CARGO_TARGET_DIR = "$env:USERPROFILE\mimi-tauri-target"`. Tests: `cargo test` in `server` and in `client/src-tauri`.
+Keep Rust's build folder outside OneDrive or other synced folders: `$env:CARGO_TARGET_DIR = "$env:USERPROFILE\mimi-target"` (the packaging script does this by default). Tests: `cargo test` in `server` and in `client/src-tauri`.
 
-**Release (maintainers):** `scripts\package-release.ps1` builds `release\Mimi-Setup.exe`, `install.ps1` and `SHA256SUMS`; attach them to a GitHub release (`gh release create vX.Y.Z release\*`).
+**Release (maintainers):**
+1. Raise the version in `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and `client/package.json` (same number).
+2. `scripts\package-release.ps1` builds `release\Mimi-Setup.exe`, `install.ps1` and `SHA256SUMS`.
+3. `gh release create vX.Y.Z release\* --title "Mimi X.Y.Z" --notes "..."`. Installed apps see the new tag within a day. The release must be a normal (not draft or pre-release) release with those three files attached.

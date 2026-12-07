@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $proj   = $PSScriptRoot
+. (Join-Path $proj '..\scripts\msvc-env.ps1')
 $cargo  = if ($env:CARGO_HOME)  { $env:CARGO_HOME }  else { Join-Path $env:USERPROFILE '.cargo' }
 $rustup = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
 $home_  = $env:USERPROFILE

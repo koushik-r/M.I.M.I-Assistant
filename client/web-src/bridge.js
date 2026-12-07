@@ -67,6 +67,7 @@
     onChange: (fn) => { listen('changed', () => fn()); },
     onTab: (fn) => { listen('tab', (e) => fn(e.payload)); },
     deleteData: (workData) => invoke('app_data_delete', { workData: !!workData }),
+    update: { check: call('update_check'), install: call('update_install') },
     folder: (title) => invoke('settings_folder', { title }),
     workManagerConfig: {
       save: (values) => invoke('wm_save', { values }),

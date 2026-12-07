@@ -18,6 +18,7 @@ pub struct Ctx {
     pub config: Mutex<Config>,
     pub music: Music,
     pub music_state: Mutex<Value>,
+    pub update: Mutex<Option<Value>>,
     pub wm: Wm,
     pub wm_config: WmConfig,
     pub runner: Runner,
@@ -165,6 +166,9 @@ impl Ctx {
         }
         menu.append(&sizes)?;
         menu.append(&sep()?)?;
+        if let Some(u) = self.update.lock().unwrap().as_ref() {
+            menu.append(&item("update", &format!("Update to v{}…", u["version"].as_str().unwrap_or("")))?)?;
+        }
         menu.append(&item("quit", "Quit")?)?;
         Ok(menu)
     }
@@ -204,6 +208,7 @@ impl Ctx {
             "m_player" => self.command("player"),
             "m_clear" => { self.music.clear(); self.send_music_list(); }
             "companions" => crate::open_companions(&self.app),
+            "update" => crate::cmds::open_settings(self, Some("general")),
             "quit" => self.app.exit(0),
             other => {
                 if let Some(r) = other.strip_prefix("roam:") { self.set_pref("roam", json!(r)); }

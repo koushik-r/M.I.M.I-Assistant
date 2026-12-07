@@ -278,6 +278,7 @@ pub async fn settings_get(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String>
         "wmRun": { "program": ctx.runner.program_label(), "running": ctx.runner.running(&ctx.wm_config.data_dir()) },
         "wmConfig": { "values": ctx.wm_config.read(), "missing": ctx.wm_config.missing(ctx.wm.cached_pat_set()), "patSet": ctx.wm.cached_pat_set() == Some(true),
             "file": ctx.wm_config.file.to_string_lossy(), "dataDir": ctx.wm_config.data_dir().to_string_lossy(), "eventsFile": ctx.events_file },
+        "update": { "current": crate::update::CURRENT, "available": ctx.update.lock().unwrap().clone() },
         "services": { "linked": true, "file": ctx.wm.services_file().to_string_lossy(), "note": d["servicesNote"], "rows": ctx.wm.service_rows() },
     }))
 }
@@ -360,6 +361,47 @@ Mimi will then close. Delete everything?");
     if dir.exists() { if let Err(e) = std::fs::remove_dir_all(&dir) { failed.push(format!("{}: {e}", dir.display())); } }
     if !failed.is_empty() { return Ok(json!({ "ok": false, "error": format!("Some data could not be deleted: {}", failed.join("; ")) })); }
     std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(600)); std::process::exit(0); });
+    Ok(json!({ "ok": true }))
+}
+
+/// Asks GitHub for a newer release. `tell`: say so once (the pet speaks) when a version is new to the user.
+pub fn look_for_update(ctx: &Ctx, tell: bool) -> Result<Option<Value>, String> {
+    let found = crate::update::check()?;
+    *ctx.update.lock().unwrap() = found.clone();
+    ctx.rebuild_tray();
+    ctx.push_settings();
+    if let (true, Some(u)) = (tell, &found) {
+        let v = u["version"].as_str().unwrap_or("").to_string();
+        let seen = ctx.store.lock().unwrap().str("updateTold").map(str::to_string);
+        if seen.as_deref() != Some(v.as_str()) {
+            ctx.store.lock().unwrap().set("updateTold", json!(v));
+            ctx.on_alert(json!({ "status": "Update", "type": "Mimi", "summary": format!("Version {v} is available. Open Settings, General to install it.") }));
+        }
+    }
+    Ok(found)
+}
+
+#[tauri::command]
+pub async fn update_check(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    Ok(match look_for_update(&ctx, false) {
+        Ok(u) => json!({ "ok": true, "current": crate::update::CURRENT, "update": u }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    })
+}
+
+/// Downloads the newer installer, checks its checksum, runs it and quits so it can replace the files.
+#[tauri::command]
+pub async fn update_install(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let Some(u) = ctx.update.lock().unwrap().clone() else { return Ok(json!({ "ok": false, "error": "No update is waiting. Check for updates first." })) };
+    let (v, tag) = (u["version"].as_str().unwrap_or("").to_string(), u["tag"].as_str().unwrap_or("").to_string());
+    let yes = ctx.app.dialog().message(format!("Install Mimi {v} now? Mimi will close and restart. Your settings and data are kept.")).title("Update Mimi")
+        .kind(MessageDialogKind::Info).buttons(MessageDialogButtons::YesNo).blocking_show();
+    if !yes { return Ok(json!({ "ok": false, "cancelled": true })); }
+    let exe = match crate::update::fetch_installer(&tag) { Ok(p) => p, Err(e) => return Ok(json!({ "ok": false, "error": e })) };
+    if let Err(e) = crate::update::run_installer(&exe) { return Ok(json!({ "ok": false, "error": e })); }
+    std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(400)); std::process::exit(0); });
     Ok(json!({ "ok": true }))
 }
 

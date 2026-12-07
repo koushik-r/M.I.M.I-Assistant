@@ -7,6 +7,7 @@ mod ctx;
 mod music;
 mod server;
 mod store;
+mod update;
 mod watch;
 mod wm;
 
@@ -179,7 +180,7 @@ fn main() {
             cmds::work_manager_pollminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
             cmds::work_manager_answer, cmds::music_get, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
-            cmds::app_data_delete, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
+            cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -193,7 +194,7 @@ fn main() {
             let ctx = Arc::new(ctx::Ctx {
                 app: handle.clone(), music: music::Music::new(&dir, store.state.get("music")), store: Mutex::new(store),
                 config: Mutex::new(config), music_state: Mutex::new(serde_json::json!({ "playing": false, "title": "", "count": 0 })),
-                wm: wm::Wm::new(&events_file), wm_config, runner: wm::Runner::new(app.path().resource_dir().ok(), dir.clone()),
+                update: Mutex::new(None), wm: wm::Wm::new(&events_file), wm_config, runner: wm::Runner::new(app.path().resource_dir().ok(), dir.clone()),
                 events_file: events_file.clone(), ready: std::sync::atomic::AtomicBool::new(false), tray: Mutex::new(None),
             });
             app.manage(ctx.clone());
@@ -220,6 +221,14 @@ fn main() {
                     c.send("cursor", serde_json::json!({ "x": x - area.0, "y": y - area.1, "idle": idle }));
                 }
             }); }
+            { let c = ctx.clone(); std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                loop {
+                    if c.config.lock().unwrap().check_updates { let _ = cmds::look_for_update(&c, true); }
+                    std::thread::sleep(std::time::Duration::from_secs(12 * 3600));
+                }
+            }); }
+            if !dir.join("work-manager.json").exists() { cmds::open_settings(&ctx, Some("workManager")); }
             Ok(())
         })
         .run(tauri::generate_context!())

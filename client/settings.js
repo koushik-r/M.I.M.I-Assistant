@@ -39,6 +39,28 @@ function renderPrefs() {
 }
 for (const b of $('size').querySelectorAll('button')) b.onclick = async () => { await api.pref('size', Number(b.dataset.v)); load(); };
 $('roam').onchange = async () => { await api.pref('roam', $('roam').value); load(); };
+function renderUpdate() {
+  $('ver').textContent = 'v' + data.update.current;
+  const u = data.update.available;
+  $('updText').textContent = u ? `Version ${u.version} is available.` : 'Checks GitHub for new releases.';
+  $('updInstall').hidden = !u;
+  $('updInstall').textContent = u ? `Install ${u.version}` : 'Install';
+  $('swUpdates').className = 'sw' + (data.config.checkUpdates !== false ? ' on' : '');
+}
+$('updCheck').onclick = async () => {
+  const m = $('updMsg'); m.className = 'msg'; m.textContent = 'Checking...';
+  const r = await api.update.check();
+  if (!r.ok) { m.className = 'msg err'; m.textContent = r.error; return; }
+  m.className = 'msg ok'; m.textContent = r.update ? '' : 'You have the latest version.';
+  await load();
+};
+$('updInstall').onclick = async () => {
+  const m = $('updMsg'); m.className = 'msg'; m.textContent = 'Downloading...';
+  const r = await api.update.install();
+  if (r.ok) { m.className = 'msg ok'; m.textContent = 'Installing. Mimi will restart.'; }
+  else { m.className = r.cancelled ? 'msg' : 'msg err'; m.textContent = r.cancelled ? '' : r.error; }
+};
+$('swUpdates').onclick = async () => { const r = await api.save({ ...data.config, checkUpdates: data.config.checkUpdates === false }); if (!r.ok) $('updMsg').textContent = r.error; await load(); };
 $('delData').onclick = async () => {
   const m = $('delMsg'); m.className = 'msg'; m.textContent = '';
   const r = await api.deleteData($('delWork').checked);
@@ -49,6 +71,7 @@ $('saveGeneral').onclick = async () => {
   const c = {};
   for (const k of FIELDS) c[k] = $(k).value;
   c.youtubeApiKey = data.config.youtubeApiKey || '';   // edited on the Music tab, not here
+  c.checkUpdates = data.config.checkUpdates !== false;
   c.autoStartWorkManager = data.config.autoStartWorkManager !== false;   // edited on the Work Manager tab
   const r = await api.save(c);
   const m = $('saveMsg');
@@ -324,7 +347,7 @@ async function load() {
   try { data = await api.get(); } catch { return; }
   if (!data) return;
   if (!formFilled) fillGeneral();
-  renderPrefs(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderMusic();
+  renderPrefs(); renderUpdate(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderMusic();
 }
 api.onChange(load);
 load();

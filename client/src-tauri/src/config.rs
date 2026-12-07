@@ -15,6 +15,7 @@ pub struct Config {
     pub events_file: String,
     pub youtube_api_key: String,
     pub auto_start_work_manager: bool,
+    pub check_updates: bool,
     #[serde(skip)]
     pub file: PathBuf,
 }
@@ -23,7 +24,7 @@ impl Default for Config {
     fn default() -> Self {
         Config { name: "Mimi".into(), start_state: "last".into(), hotkey: "Control+I".into(), port: 47800, backend_url: String::new(),
             backend_token_env: "COMPANION_BACKEND_TOKEN".into(), events_file: String::new(), youtube_api_key: String::new(),
-            auto_start_work_manager: true, file: PathBuf::new() }
+            auto_start_work_manager: true, check_updates: true, file: PathBuf::new() }
     }
 }
 
@@ -52,7 +53,7 @@ impl Config {
     pub fn public(&self) -> Value {
         json!({ "name": self.name, "hotkey": self.hotkey, "port": self.port, "startState": self.start_state, "backendUrl": self.backend_url,
             "backendTokenEnv": self.backend_token_env, "eventsFile": self.events_file, "youtubeApiKey": self.youtube_api_key,
-            "autoStartWorkManager": self.auto_start_work_manager })
+            "autoStartWorkManager": self.auto_start_work_manager, "checkUpdates": self.check_updates })
     }
 
     pub fn validate(&self, c: &Value) -> Result<Config, String> {
@@ -80,6 +81,7 @@ impl Config {
             return Err("YouTube API key may only use letters, digits, - and _".into());
         }
         out.auto_start_work_manager = c.get("autoStartWorkManager").and_then(Value::as_bool) != Some(false);
+        out.check_updates = c.get("checkUpdates").and_then(Value::as_bool) != Some(false);
         Ok(out)
     }
 
