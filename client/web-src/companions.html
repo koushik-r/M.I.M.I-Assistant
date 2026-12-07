@@ -1,0 +1,31 @@
+<!doctype html>
+<html data-theme="graphite">
+<head>
+  <meta charset="utf-8">
+  <title>Companions</title>
+  <link rel="stylesheet" href="theme.css">
+  <style>
+    body { margin: 0; padding: 18px; font: 14px system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    h1 { font-size: 18px; margin: 0 0 4px; } p.hint { color: var(--muted); margin: 0 0 14px; }
+    #drop { border: 1.5px dashed var(--border2); border-radius: 12px; padding: 18px; text-align: center; color: var(--muted); cursor: pointer; margin-bottom: 14px; }
+    #drop.over { border-color: var(--accent); color: var(--text); }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+    .card.active { border-color: var(--accent); }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .row b { flex: 1; }
+    small { color: var(--muted); display: block; margin-top: 2px; word-break: break-all; }
+    button { background: var(--panel3); color: var(--text); border: 1px solid var(--border2); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+    button.primary { background: var(--accent-strong); border-color: var(--accent); }
+    label.s { display: flex; gap: 8px; align-items: center; margin-top: 8px; color: var(--muted); } label.s input { flex: 1; }
+    #msg { min-height: 20px; margin-bottom: 8px; } #msg.err { color: #ff8f8f; }
+  </style>
+</head>
+<body>
+  <h1>Companions</h1>
+  <p class="hint">Use your own 3D character. Drop a <b>.vrm</b> file here (VRM 0.x or 1.0). Mimi stays available.</p>
+  <div id="drop">Drop a .vrm file here, or click to choose<input id="file" type="file" accept=".vrm" hidden></div>
+  <div id="msg"></div>
+  <div id="list"></div>
+  <script src="bridge.js"></script>
+  <script src="companions.js"></script>
+</body>
+</html>

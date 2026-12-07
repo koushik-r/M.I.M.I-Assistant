@@ -1,65 +1,104 @@
-# M.I.M.I-Assistant
+# Mimi
 
-Mimi is a 3D desktop companion for Windows. She walks around your screen, plays your own music and dances to it,
-and shows alerts from the Azure DevOps card dispatcher. The app lives in [`mimi/`](mimi/README.md); the dispatcher
-is the Python package in [`dispatcher/`](dispatcher/).
+A desktop companion for Windows: an animated 3D avatar (the built-in Mimi, or your own VRM model) that sits on your screen, plays music and works your Azure DevOps card queue through its **Work Manager**.
 
-## Installation
+```
+client/    Tauri 2 app (Rust shell + WebView2 pages): avatar, music player, Settings and Work Manager windows
+server/    Rust crate `mimi-work-manager`: polls Azure DevOps, works the card queue, runs git and Claude
+scripts/   install.ps1 (one-line install) and package-release.ps1 (builds the release files)
+```
 
-### Option 1: the ready-made `Mimi.exe` (no setup)
-1. Get `Mimi.exe` (about 111 MB). It is a single portable file, so there is nothing to install and no admin rights are needed.
-   To build it yourself, see "Build the exe" below.
-2. Put it anywhere you like and double-click it.
-3. The first launch is slow (roughly 30-60 seconds) while it unpacks and Windows scans it. Later launches are quicker.
-4. She appears on your screen and a tray icon is added. Right-click her or the tray icon for the menu.
-5. If Windows Security or your antivirus blocks it, see "If Windows Defender flags it" below.
+There is no database, no Python and no .NET. Everything is plain files, and every setting is edited in the app's **Settings** window (no config or env files to create).
 
-It runs on its own. Nothing else is required, and no `config.yaml`.
+| What | Where |
+|---|---|
+| App settings, preferences | `%APPDATA%\Mimi\config.json`, `state.json` |
+| Work Manager settings and repos | `%APPDATA%\Mimi\work-manager.json`, `<data folder>\services.json` |
+| Work Manager queue and run log | `summary.txt` in the Work Manager data folder |
+| Music playlist | `%APPDATA%\Mimi\music.txt` (one `[song]` block per song; you may paste a YouTube link on its own line) |
+| Companions (VRM models) | `%APPDATA%\Mimi\companions.txt` and `companions\` |
+| Azure DevOps token | your Windows user environment variable `MIMI_ADO_PAT`, saved from Settings (never written to a file) |
 
-### Option 2: run from source
-1. Install Node.js 22.12 or newer.
-2. In the `mimi` folder run `npm install`. The Electron runtime is downloaded on the first install, so be online.
-   If `mimi/node_modules/electron/dist/electron.exe` is missing afterwards, run `node node_modules/electron/install.js`.
-3. Run `npm start`.
+## Install
 
-### Build the exe
-In the `mimi` folder: `npm install`, then `npm run dist`. The result is `mimi/dist/Mimi.exe`
-(`dist/` is git-ignored, so it is never committed).
+No account, token or clone needed. In PowerShell:
 
-## If Windows Defender flags it
-Mimi contains no malware: its own code does no process launching, obfuscation or outside network calls, and a Defender
-scan of the source and the built exe is clean. But the exe is an unsigned Electron app, and Defender's machine-learning
-checks (names ending `!ml` or `!cl`, for example `Trojan:Script/Wacatac.F!ml`) sometimes flag unsigned Electron apps
-by mistake, especially on first launch. If that happens:
-1. Do not turn Defender off. In Windows Security > Protection history, restore the item only if you trust this build.
-2. Ask IT Security to allow-list the file by its hash (`Get-FileHash dist\Mimi.exe`) or to sign it with the company
-   code-signing certificate. Signing is the proper long-term fix; it is not set up in this repo yet.
-3. Report the false positive to Microsoft: https://www.microsoft.com/wdsi/filesubmission
-4. Avoid launching Electron with debugging switches such as `--remote-debugging-port`. That alone got the stock
-   `electron.exe` quarantined during testing.
+```powershell
+irm https://github.com/koushik-r/M.I.M.I-Assistant/releases/latest/download/install.ps1 | iex
+```
 
-## First run
-- Find music: right-click her > **Music** > **Find music...** (or the magnifier on her player). Search Audius (no key, ad-free, with a Trending list) or Jamendo songs and add them to your playlist. Songs stream from the web while they play.
-- Open **Settings** with the ⚙ icon at the top right of the Dispatcher window or her music player, or **Settings...** in the tray or her right-click menu.
-  It has two services: Dispatcher and Music.
-- Your settings are saved per Windows user in `%APPDATA%\Mimi\` (`config.json` and `state.json`).
-  To start fresh, quit Mimi and delete that folder.
+It downloads the latest release's `Mimi-Setup.exe`, checks it against `SHA256SUMS`, installs it for your user only (no administrator rights, `%LOCALAPPDATA%\Mimi`), puts `mimi-work-manager` on your PATH and starts Mimi. The first run opens **Settings** so you can connect Azure DevOps (organization URL, project, repos folder and your token); there are no config or env files to write.
 
-## The dispatcher (Azure DevOps cards)
-The dispatcher is built into Mimi: its source ships inside `Mimi.exe` and **Mimi starts it for you, so there is no command to run.**
-It needs only **Python 3.9 or newer** on the machine (from python.org, tick "Add python.exe to PATH"); no packages to install.
-**No `config.yaml` is needed**: everything is entered in Mimi's Settings and saved per Windows user.
-1. Open **Settings > Dispatcher**. Enter your Organization URL and Project, then choose how to sign in:
-   - **Access token (PAT)**: paste a token with Work Items (Read) and press *Save token*. It is stored only in your Windows
-     user environment, never in a file.
-   - **Azure sign-in**: press *Sign in...*; a terminal opens and runs `az login` (needs the Azure CLI). Press *Check* to confirm.
-2. Pick your **Repos folder** (the folder that holds your repos).
-3. On the same tab press **Add repos from a folder...** under *Repos*, tick the repos the dispatcher may work in (backend or ui), then press **Save dispatcher settings**.
-4. Press **Start**. From then on it starts by itself whenever Mimi opens (switch *Start with Mimi* off to stop that).
-   Press **Restart** after changing Dispatcher settings. Services and the poll interval apply live.
+Other options (save the script, then run it): `.\install.ps1 -Version v1.2.0` for a specific release, `.\install.ps1 -Uninstall` to remove Mimi (your data stays; use Settings, General, **Delete app data** to remove that too). You can also just download `Mimi-Setup.exe` from the [Releases](https://github.com/koushik-r/M.I.M.I-Assistant/releases) page.
 
-The dispatcher keeps running if you close Mimi; press **Stop** (it refuses while a card is being worked on).
-Mimi and the dispatcher find each other through the data folder (default `%LOCALAPPDATA%\Mimi\data`), so no paths need typing.
-Developers can still run it by hand with `py -m dispatcher ...`, and an existing `config.yaml` still works (Settings overrides it).
+Windows may warn about an unknown publisher until the installer is code-signed; the checksum is verified either way.
 
-See [`mimi/README.md`](mimi/README.md) for how to use her, all settings, music and the local endpoint.
+### Updates
+Mimi checks GitHub for a newer release 30 seconds after start and then once a day (turn it off in Settings, General, **Updates**). When one is found the pet tells you and the tray shows **Update to vX.Y.Z…**. In Settings, General, **Updates** you can **Check for updates** and **Install**: the installer is downloaded from the release, checked against its `SHA256SUMS`, run silently, and Mimi restarts. Only that repository's releases are used, and the Work Manager keeps its settings and data. A running Work Manager keeps using the old build until you restart it from Settings.
+
+## Use
+
+| Do this | What happens |
+|---|---|
+| Click her | Card updates (click again to close) |
+| Double-click her | Chat box (📎 attaches a picture) |
+| Hover for a moment | Love and hearts |
+| Drag and drop | She dangles, then lands. Hard drops make her cry, repeated throws make her angry |
+| Right-click her or use the tray icon | Work Manager, ball, cookie, dance, music, nap, companions, movement, size, on/off, quit |
+| Hotkey (default `Ctrl+I`), tray click, or `node client/cli.js on\|off\|status\|quit` | Turns her on and off |
+
+She sleeps after 3 minutes without input and cries if ignored for 12 minutes while you work. Text and music only: no microphone or voice.
+
+### Settings
+Tray, **Work Manager…**, then ⚙. Three tabs:
+- **General**: name, hotkey, port, start state, backend, events file, themes (Graphite & Teal, Arctic Light, Forest, Midnight Plum), default view (focus or collage), size and movement, and **Delete app data** (settings, playlist, companions and saved token, optionally the Work Manager queue and logs; asks first, then closes Mimi). Port and events file need a restart.
+- **Work Manager**: start/stop, Azure DevOps connection (token or `az login`), folders, repos, work items, poll interval.
+- **Music**: YouTube API key, volume.
+
+### Your own companion (VRM)
+Tray, **Companions…**, drop a `.vrm` file (VRM 0.x or 1.0), then **Use**. Files are checked in Rust before they are stored: at most 80 MB, valid glTF binary with VRM data, no outside files, up to 400,000 triangles, textures up to 4096x4096. **Size** and **Height** sliders fix a model that is too big or floats. Poses and moods use the same targets as Mimi; emotions use the model's VRM expression presets. If a model fails to load she falls back to the built-in Mimi.
+
+### Music
+Tray or right-click, **Music**: find, play, pause, next, previous. Songs come from YouTube (create a free YouTube Data API v3 key in Google Cloud Console and paste it in Settings, Music). Searches are cached for 7 days; only video ids, titles and channels are saved. She stops roaming and dances while a song plays.
+
+### Local endpoint (`127.0.0.1:47800`)
+- `GET /status`
+- `POST /power` `{"on":true}`, `POST /music` `{"action":"toggle"}`, `POST /quit`
+- `POST /notify` for card alerts:
+```powershell
+Invoke-RestMethod http://127.0.0.1:47800/notify -Method Post -ContentType 'application/json' `
+  -Body '{"status":"Done","type":"Bug","card":"1234","environment":"UAT","branch":"bug/1234-fix","summary":"Fixed it"}'
+```
+Statuses: Done, Needs your input, Failed, Skipped, Queued, Running. The Work Manager also appends one JSON object per line to `events.jsonl` with the same fields. Alerts that arrive while she is off are replayed when you turn her on.
+
+### Connecting your own assistant
+She sends `POST backendUrl` with `{ "message": "hi", "image": null, "history": [{ "role": "user", "content": "..." }] }` and expects `{ "response": "...", "emotion": "happy", "gesture": "wave", "typing": true }`. Emotions: neutral, happy, love, sad, cry, angry, surprised, curious, sleepy. Gestures: wave, nod, shake, jump, dance. Plain text with tags such as `[happy] [wave] Hi!` also works. With no backend she gives a few built-in offline replies.
+
+## Work Manager (server)
+
+`mimi-work-manager.exe` polls Azure DevOps for the cards assigned to you, queues them in `summary.txt` and works them one at a time with headless Claude Code, then checks the result in git and pushes the one branch. The app starts and stops it; you never need to run it by hand.
+
+Commands: `run [--loop]`, `poll`, `run-card N`, `queue list|status|resume|skip|retry|approve|unapprove`, `switch on|off|status`, `mode auto|manual`, `plan`, `doctor [--online]`, `start`, `stop`, `companion ...`, `music ...`, `lock`. Run `mimi-work-manager --help`.
+
+Safety rules, enforced in code: Claude may only commit locally; it cannot push, fetch, change config or reach the network. After each run the code verifies that no protected branch (develop, staging, uat, master) moved, no other repo changed, and the new branch descends from the right base before pushing exactly that branch.
+
+Code map (`server/src`): `main.rs` (CLI), `config.rs` `services.rs` `azauth.rs` (settings), `queue.rs` `store.rs` `scheduler.rs` (queue and loop), `worker.rs` `claude.rs` `guard.rs` `gitops.rs` `postchecks.rs` (working a card), `sources.rs` (Azure DevOps), `snapshot.rs` `events.rs` `summary.rs` `diagnose.rs` (reporting to the app), `companion.rs` `doctor.rs`, `util.rs`.
+
+## Build from source
+
+Windows only. Needs Node.js 22+, Rust (the repo's `rust-toolchain.toml` selects the MSVC toolchain), the Visual Studio **Desktop development with C++** workload (MSVC build tools and Windows SDK) and WebView2 (part of Windows 11).
+
+```powershell
+cd client
+npm install
+npm run build:work-manager   # hardened release build of the server
+npm run app:dev              # run the app from source
+npm run app:build            # NSIS installer in <target dir>\release\bundle\nsis
+```
+
+Keep Rust's build folder outside OneDrive or other synced folders: `$env:CARGO_TARGET_DIR = "$env:USERPROFILE\mimi-target"` (the packaging script does this by default). Tests: `cargo test` in `server` and in `client/src-tauri`.
+
+**Release (maintainers):**
+1. Raise the version in `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and `client/package.json` (same number).
+2. `scripts\package-release.ps1` builds `release\Mimi-Setup.exe`, `install.ps1` and `SHA256SUMS`.
+3. `gh release create vX.Y.Z release\* --title "Mimi X.Y.Z" --notes "..."`. Installed apps see the new tag within a day. The release must be a normal (not draft or pre-release) release with those three files attached.

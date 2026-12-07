@@ -1,0 +1,472 @@
+use crate::ctx::Ctx;
+use crate::music::Track;
+use crate::wm;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::menu::ContextMenu;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_opener::OpenerExt;
+
+type C<'a> = State<'a, Arc<Ctx>>;
+
+fn is_main(w: &WebviewWindow) -> bool { w.label() == "main" }
+fn is_status(w: &WebviewWindow) -> bool { matches!(w.label(), "status" | "settings") }   // the Work Manager window and Settings
+fn is_settings(w: &WebviewWindow) -> bool { w.label() == "settings" }
+const NOPE: &str = "not allowed";
+
+pub fn open_status(ctx: &Arc<Ctx>) {
+    if let Some(w) = ctx.app.get_webview_window("status") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); return; }
+    let ctx = ctx.clone();
+    tauri::async_runtime::spawn(async move {   // windows are built off the main thread (building them in a menu handler can deadlock)
+        let _ = WebviewWindowBuilder::new(&ctx.app, "status", WebviewUrl::App("status.html".into()))
+            .title("Work Manager").inner_size(1360.0, 860.0).min_inner_size(880.0, 600.0).center()
+            .background_color(ctx.theme_color()).build();
+    });
+}
+
+pub fn open_settings(ctx: &Arc<Ctx>, tab: Option<&str>) {
+    if let Some(w) = ctx.app.get_webview_window("settings") {
+        if let Some(t) = tab { let _ = ctx.app.emit_to("settings", "tab", t); }
+        let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus();
+        return;
+    }
+    let ctx = ctx.clone();
+    let tab = tab.map(str::to_string);
+    tauri::async_runtime::spawn(async move {
+        let mut b = WebviewWindowBuilder::new(&ctx.app, "settings", WebviewUrl::App("settings.html".into()))
+            .title("Mimi settings").inner_size(1000.0, 760.0).min_inner_size(760.0, 560.0).center().background_color(ctx.theme_color());
+        if let Some(t) = tab { b = b.initialization_script(format!("history.replaceState(null,'','?tab={t}')")); }   // tab is one of three fixed words
+        let _ = b.build();
+    });
+}
+
+pub fn show_music(ctx: &Arc<Ctx>) {   // the Music service lives in the Work Manager window
+    if let Some(w) = ctx.app.get_webview_window("settings") { let _ = w.close(); }
+    open_status(ctx);
+    if ctx.ui_prefs()["view"] != "collage" { ctx.set_pref("service", json!("music")); }
+}
+
+fn tab_ok(t: &Option<String>) -> Option<&'static str> {
+    match t.as_deref() { Some("general") => Some("general"), Some("workManager") => Some("workManager"), Some("music") => Some("music"), _ => None }
+}
+
+#[tauri::command]
+pub fn settings_open(w: WebviewWindow, ctx: C, tab: Option<String>) {
+    if is_status(&w) { open_settings(&ctx, tab_ok(&tab)); }
+    else if is_main(&w) { if tab.as_deref() == Some("music") { show_music(&ctx); } else { open_settings(&ctx, tab_ok(&tab)); } }
+}
+
+#[tauri::command]
+pub fn settings_close(w: WebviewWindow, ctx: C) {
+    if is_settings(&w) { let _ = w.close(); ctx.push_status(); }
+}
+
+#[tauri::command]
+pub fn ready(w: WebviewWindow, ctx: C) {
+    if !is_main(&w) { return; }
+    crate::fit_overlay(&ctx.app);
+    ctx.ready.store(true, std::sync::atomic::Ordering::Relaxed);
+    ctx.send("config", ctx.prefs());
+    crate::announce_current(&ctx.app);
+    let on = ctx.is_on();
+    ctx.set_power(on);
+}
+
+#[tauri::command]
+pub async fn ask(w: WebviewWindow, ctx: C<'_>, payload: Value) -> Result<Value, String> {
+    if !is_main(&w) { return Ok(Value::Null); }
+    let (name, url, env) = { let c = ctx.config.lock().unwrap(); (c.name.clone(), c.backend_url.clone(), c.backend_token_env.clone()) };
+    Ok(crate::brain::ask(&payload, &name, &url, &env))
+}
+
+#[tauri::command]
+pub fn set_interactive(w: WebviewWindow, on: bool) { if is_main(&w) { let _ = w.set_ignore_cursor_events(!on); } }
+
+#[tauri::command]
+pub fn focus_overlay(w: WebviewWindow) { if is_main(&w) { let _ = w.set_ignore_cursor_events(false); let _ = w.set_focus(); } }
+
+#[tauri::command]
+pub fn menu(w: WebviewWindow, ctx: C) {
+    if !is_main(&w) { return; }
+    if let Ok(m) = ctx.build_menu() { let _ = m.popup(w.as_ref().window().clone()); }
+}
+
+#[tauri::command]
+pub fn read(w: WebviewWindow, ctx: C) { if is_main(&w) { let mut s = ctx.store.lock().unwrap(); s.mark_read(); } }
+
+#[tauri::command]
+pub fn music_list(w: WebviewWindow, ctx: C) -> Value { if is_main(&w) { ctx.music.tracks() } else { json!([]) } }
+
+#[tauri::command]
+pub fn music_state(w: WebviewWindow, ctx: C, s: Value) {
+    if !is_main(&w) || !s.is_object() { return; }
+    let title: String = s["title"].as_str().unwrap_or("").chars().take(200).collect();
+    *ctx.music_state.lock().unwrap() = json!({ "playing": s["playing"] == true, "title": title, "count": s["count"].as_f64().unwrap_or(0.0) });
+    ctx.rebuild_tray();
+    ctx.push_settings();
+    ctx.push_status();
+}
+
+fn volume_ok(v: &Value) -> Option<f64> { v.as_f64().filter(|v| (0.0..=1.0).contains(v)) }
+
+#[tauri::command]
+pub fn music_volume(w: WebviewWindow, ctx: C, v: Value) { if is_main(&w) { if let Some(v) = volume_ok(&v) { ctx.set_pref("volume", json!(v)); } } }
+
+fn details(ctx: &Ctx) -> Value {
+    let mut d = ctx.wm.details();
+    let missing = ctx.wm_config.missing(ctx.wm.cached_pat_set());
+    if let Value::Object(m) = &mut d {
+        m.insert("companionOn".into(), json!(ctx.is_on()));
+        m.insert("configured".into(), json!(missing.is_empty()));
+        m.insert("missing".into(), json!(missing));
+    }
+    d
+}
+
+#[tauri::command]
+pub async fn work_manager_get(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> { Ok(if is_status(&w) { details(&ctx) } else { Value::Null }) }
+
+#[tauri::command]
+pub fn work_manager_pollminutes(w: WebviewWindow, ctx: C, m: Value) -> bool { is_status(&w) && ctx.wm.set_poll_minutes(&m) }
+#[tauri::command]
+pub fn work_manager_pollnow(w: WebviewWindow, ctx: C) { if is_status(&w) { ctx.wm.poll_now(); } }
+#[tauri::command]
+pub fn work_manager_companion(w: WebviewWindow, ctx: C, on: bool) { if is_status(&w) { ctx.set_power(on); } }
+#[tauri::command]
+pub fn work_manager_set(w: WebviewWindow, ctx: C, on: bool) { if is_status(&w) { ctx.wm.set_on(on); ctx.rebuild_tray(); } }
+#[tauri::command]
+pub fn work_manager_mode(w: WebviewWindow, ctx: C, mode: String) { if is_status(&w) { ctx.wm.set_mode(&mode); } }
+#[tauri::command]
+pub fn work_manager_act(w: WebviewWindow, ctx: C, number: Value, kind: String) { if is_status(&w) { ctx.wm.act(&number, &kind); } }
+#[tauri::command]
+pub fn work_manager_approve(w: WebviewWindow, ctx: C, number: Value, on: Option<bool>) { if is_status(&w) { ctx.wm.approve(&number, on != Some(false)); } }
+#[tauri::command]
+pub fn work_manager_answer(w: WebviewWindow, ctx: C, number: Value, text: String) -> bool { is_status(&w) && ctx.wm.answer(&number, &text) }
+
+pub fn devops_url_ok(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.contains('@') || host.contains(':') { return false; }
+    ["dev.azure.com", "visualstudio.com"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+#[tauri::command]
+pub fn work_manager_open(w: WebviewWindow, ctx: C, url: String) -> bool {
+    if !is_status(&w) || !devops_url_ok(&url) { return false; }
+    ctx.app.opener().open_url(url, None::<&str>).is_ok()
+}
+
+pub fn copyable(t: &str) -> bool {
+    let id = t.strip_prefix("claude --resume ").unwrap_or(t);
+    let parts: Vec<&str> = id.split('-').collect();
+    parts.len() == 5 && [8, 4, 4, 4, 12].iter().zip(&parts).all(|(n, p)| p.len() == *n && p.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+#[tauri::command]
+pub fn work_manager_copy(w: WebviewWindow, ctx: C, text: String) -> bool {
+    is_status(&w) && copyable(&text) && ctx.app.clipboard().write_text(text).is_ok()
+}
+
+#[tauri::command]
+pub fn ui_get(w: WebviewWindow, ctx: C) -> Value { if is_status(&w) { ctx.ui_prefs() } else { Value::Null } }
+
+#[tauri::command]
+pub fn ui_set(w: WebviewWindow, ctx: C, key: String, value: Value) -> bool {
+    if !is_status(&w) { return false; }
+    let ok = match key.as_str() {
+        "theme" => value.as_str().map_or(false, |v| crate::ctx::THEMES.contains(&v)),
+        "view" => matches!(value.as_str(), Some("focus" | "collage")),
+        "service" => matches!(value.as_str(), Some("work" | "music")),
+        "position" => matches!(value.as_str(), Some("left" | "right")),
+        "workWidth" => value.as_f64().map_or(false, |v| v.fract() == 0.0 && (35.0..=65.0).contains(&v) && v % 5.0 == 0.0),
+        _ => false,
+    };
+    if !ok { return false; }
+    ctx.set_pref(&key, value);
+    if key == "theme" { ctx.paint_windows(); }
+    true
+}
+
+fn pick_folder(app: &AppHandle, title: &str) -> Option<PathBuf> {
+    app.dialog().file().set_title(title).blocking_pick_folder().and_then(|p| p.into_path().ok())
+}
+fn dir_name(p: &Path) -> String {
+    wm::clean_name(p)
+}
+
+#[tauri::command]
+pub async fn settings_folder(w: WebviewWindow, ctx: C<'_>, title: Option<String>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(Value::Null); }
+    let t: String = title.unwrap_or_else(|| "Pick a folder".into()).chars().take(80).collect();
+    Ok(pick_folder(&ctx.app, &t).map_or(Value::Null, |p| json!(p.to_string_lossy())))
+}
+
+#[tauri::command]
+pub async fn services_pick(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(Value::Null); }
+    Ok(pick_folder(&ctx.app, "Pick the service folder (a git repo)").map_or(Value::Null, |d| json!({
+        "path": d.to_string_lossy(), "name": dir_name(&d), "kind": wm::guess_kind(&d), "git": wm::is_git(&d.to_string_lossy()) })))
+}
+
+#[tauri::command]
+pub async fn repos_scan(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(Value::Null); }
+    let Some(root) = pick_folder(&ctx.app, "Pick the folder that holds your repos") else { return Ok(Value::Null) };
+    let repos: Vec<Value> = wm::find_repos(&root, 100).iter().map(|d| json!({ "name": dir_name(d), "path": d.to_string_lossy(), "kind": wm::guess_kind(d) })).collect();
+    Ok(json!({ "folder": root.to_string_lossy(), "repos": repos }))
+}
+
+#[tauri::command]
+pub fn services_save(w: WebviewWindow, ctx: C, rows: Value) -> Value {
+    if !is_settings(&w) { return json!({ "ok": false, "error": NOPE }); }
+    let r = ctx.wm.save_services(&rows);
+    if r["ok"] == true { ctx.push_settings(); }
+    r
+}
+
+fn events_path(ctx: &Ctx, configured: &str) -> String {
+    if configured.is_empty() { ctx.wm_config.data_dir().join("events.jsonl").to_string_lossy().into_owned() } else { configured.to_string() }
+}
+
+#[tauri::command]
+pub fn wm_save(w: WebviewWindow, ctx: C, values: Value) -> Value {
+    if !is_settings(&w) { return json!({ "ok": false, "error": NOPE }); }
+    let before = ctx.wm_config.read().to_string();
+    if let Err(e) = ctx.wm_config.save(&values) { return json!({ "ok": false, "error": e }); }
+    ctx.push_settings();
+    let configured = ctx.config.lock().unwrap().events_file.clone();
+    json!({ "ok": true, "changed": before != ctx.wm_config.read().to_string(), "restartApp": events_path(&ctx, &configured) != ctx.events_file })
+}
+
+#[tauri::command]
+pub async fn wm_pat(w: WebviewWindow, ctx: C<'_>, token: Option<String>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let r = match token { None => ctx.wm.clear_pat(), Some(t) => ctx.wm.set_pat(&t) };
+    Ok(match r { Ok(()) => { ctx.push_settings(); json!({ "ok": true }) } Err(e) => json!({ "ok": false, "error": e }) })
+}
+
+async fn run(w: &WebviewWindow, ctx: &Arc<Ctx>, f: fn(&wm::Runner, &Path) -> Value) -> Result<Value, String> {
+    if !is_settings(w) { return Ok(json!({ "ok": false, "message": NOPE })); }
+    let (c2, dir) = (ctx.clone(), ctx.wm_config.data_dir());
+    let r = tauri::async_runtime::spawn_blocking(move || f(&c2.runner, &dir)).await.map_err(|e| e.to_string())?;
+    ctx.push_settings();
+    Ok(r)
+}
+#[tauri::command]
+pub async fn wm_start(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> { run(&w, &ctx, wm::Runner::start).await }
+#[tauri::command]
+pub async fn wm_stop(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> { run(&w, &ctx, wm::Runner::stop).await }
+#[tauri::command]
+pub async fn wm_restart(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> { run(&w, &ctx, wm::Runner::restart).await }
+
+#[tauri::command]
+pub fn az_login(w: WebviewWindow, ctx: C) -> bool { if is_settings(&w) { ctx.wm.az_login(); true } else { false } }
+#[tauri::command]
+pub async fn az_status(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> { Ok(if is_settings(&w) { ctx.wm.az_status() } else { Value::Null }) }
+
+#[tauri::command]
+pub async fn settings_get(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(Value::Null); }
+    let d = details(&ctx);
+    let (public, file) = { let c = ctx.config.lock().unwrap(); (c.public(), c.file.to_string_lossy().into_owned()) };
+    Ok(json!({
+        "config": public, "configFile": file, "prefs": ctx.prefs(),
+        "workManager": d,
+        "music": { "tracks": ctx.music.tracks(), "state": ctx.music_state.lock().unwrap().clone() },
+        "wmRun": { "program": ctx.runner.program_label(), "running": ctx.runner.running(&ctx.wm_config.data_dir()) },
+        "wmConfig": { "values": ctx.wm_config.read(), "missing": ctx.wm_config.missing(ctx.wm.cached_pat_set()), "patSet": ctx.wm.cached_pat_set() == Some(true),
+            "file": ctx.wm_config.file.to_string_lossy(), "dataDir": ctx.wm_config.data_dir().to_string_lossy(), "eventsFile": ctx.events_file },
+        "update": { "current": crate::update::CURRENT, "available": ctx.update.lock().unwrap().clone() },
+        "services": { "linked": true, "file": ctx.wm.services_file().to_string_lossy(), "note": d["servicesNote"], "rows": ctx.wm.service_rows() },
+    }))
+}
+
+pub fn apply_hotkey(app: &AppHandle, old: &str, new: &str) -> Result<(), String> {
+    if old == new { return Ok(()); }
+    let gs = app.global_shortcut();
+    if !old.is_empty() { let _ = gs.unregister(old); }
+    let reg = |key: &str| -> Result<(), String> {
+        if key.is_empty() { return Ok(()); }
+        gs.on_shortcut(key, |app, _s, ev| {
+            if ev.state == ShortcutState::Pressed { if let Some(c) = app.try_state::<Arc<Ctx>>() { c.set_power(!c.is_on()); } }
+        }).map_err(|e| e.to_string())
+    };
+    if reg(new).is_err() {
+        let _ = reg(old);
+        return Err(format!("Hotkey {new} is not valid or is already taken"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn settings_save(w: WebviewWindow, ctx: C, c: Value) -> Value {
+    if !is_settings(&w) { return json!({ "ok": false, "error": NOPE }); }
+    let go = || -> Result<Value, String> {
+        let (cur, next) = { let cfg = ctx.config.lock().unwrap(); let n = cfg.validate(&c)?; (cfg.clone(), n) };
+        apply_hotkey(&ctx.app, &cur.hotkey, &next.hotkey)?;
+        next.save()?;
+        let mut restart = vec![];
+        if cur.port != next.port { restart.push("port"); }
+        if cur.events_file != next.events_file { restart.push("eventsFile"); }
+        *ctx.config.lock().unwrap() = next;
+        ctx.send("config", ctx.prefs());
+        ctx.rebuild_tray();
+        Ok(json!({ "ok": true, "restart": restart }))
+    };
+    go().unwrap_or_else(|e| json!({ "ok": false, "error": e }))
+}
+
+#[tauri::command]
+pub fn settings_pref(w: WebviewWindow, ctx: C, key: String, value: Value) -> bool {
+    if !is_settings(&w) { return false; }
+    let ok = match key.as_str() {
+        "size" => value.as_f64().map_or(false, |v| [0.7, 1.0, 1.35].iter().any(|s| (s - v).abs() < 1e-9)),
+        "roam" => matches!(value.as_str(), Some("floor" | "anywhere" | "follow" | "stay")),
+        "volume" => volume_ok(&value).is_some(),
+        _ => false,
+    };
+    if ok { ctx.set_pref(&key, value); }
+    ok
+}
+
+const WORK_FILES: [&str; 14] = ["summary.txt", "queue_state.json", "loop_state.json", "loop.pid", "claude.lock", "offline.flag", "mode.txt",
+    "poll_minutes.txt", "poll_now", "events.jsonl", "services.json", "work-manager.log", "start.err", "approve"];
+
+/// Deletes Mimi's settings, playlist, companions and saved token (and, if asked, the Work Manager's queue and logs), then quits.
+/// The native confirmation is asked here, so a page cannot skip it.
+#[tauri::command]
+pub async fn app_data_delete(w: WebviewWindow, ctx: C<'_>, work_data: bool) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let dir = crate::user_dir();
+    if dir.file_name().and_then(|n| n.to_str()) != Some("Mimi") { return Ok(json!({ "ok": false, "error": "Unexpected data folder; nothing was deleted." })); }
+    let data = ctx.wm_config.data_dir();
+    let mut what = format!("This permanently deletes Mimi's settings, playlist, companion models and saved Azure DevOps token ({}).", dir.display());
+    if work_data { what.push_str(&format!("
+
+It also deletes the Work Manager's queue, run log and flags in {}.", data.display())); }
+    what.push_str("
+
+Mimi will then close. Delete everything?");
+    let yes = ctx.app.dialog().message(what).title("Delete Mimi data").kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::YesNo).blocking_show();
+    if !yes { return Ok(json!({ "ok": false, "cancelled": true })); }
+    let r = ctx.runner.stop(&data);
+    if r["ok"] != true { return Ok(json!({ "ok": false, "error": r["message"] })); }
+    let mut failed: Vec<String> = vec![];
+    if let Err(e) = ctx.wm.clear_pat() { failed.push(e); }
+    if work_data {
+        for f in WORK_FILES { let p = data.join(f); if p.is_dir() { let _ = std::fs::remove_dir_all(&p); } else if p.exists() { let _ = std::fs::remove_file(&p); } }
+    }
+    if dir.exists() { if let Err(e) = std::fs::remove_dir_all(&dir) { failed.push(format!("{}: {e}", dir.display())); } }
+    if !failed.is_empty() { return Ok(json!({ "ok": false, "error": format!("Some data could not be deleted: {}", failed.join("; ")) })); }
+    std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(600)); std::process::exit(0); });
+    Ok(json!({ "ok": true }))
+}
+
+/// Asks GitHub for a newer release. `tell`: say so once (the pet speaks) when a version is new to the user.
+pub fn look_for_update(ctx: &Ctx, tell: bool) -> Result<Option<Value>, String> {
+    let found = crate::update::check()?;
+    *ctx.update.lock().unwrap() = found.clone();
+    ctx.rebuild_tray();
+    ctx.push_settings();
+    if let (true, Some(u)) = (tell, &found) {
+        let v = u["version"].as_str().unwrap_or("").to_string();
+        let seen = ctx.store.lock().unwrap().str("updateTold").map(str::to_string);
+        if seen.as_deref() != Some(v.as_str()) {
+            ctx.store.lock().unwrap().set("updateTold", json!(v));
+            ctx.on_alert(json!({ "status": "Update", "type": "Mimi", "summary": format!("Version {v} is available. Open Settings, General to install it.") }));
+        }
+    }
+    Ok(found)
+}
+
+#[tauri::command]
+pub async fn update_check(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    Ok(match look_for_update(&ctx, false) {
+        Ok(u) => json!({ "ok": true, "current": crate::update::CURRENT, "update": u }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    })
+}
+
+/// Downloads the newer installer, checks its checksum, runs it and quits so it can replace the files.
+#[tauri::command]
+pub async fn update_install(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let Some(u) = ctx.update.lock().unwrap().clone() else { return Ok(json!({ "ok": false, "error": "No update is waiting. Check for updates first." })) };
+    let (v, tag) = (u["version"].as_str().unwrap_or("").to_string(), u["tag"].as_str().unwrap_or("").to_string());
+    let yes = ctx.app.dialog().message(format!("Install Mimi {v} now? Mimi will close and restart. Your settings and data are kept.")).title("Update Mimi")
+        .kind(MessageDialogKind::Info).buttons(MessageDialogButtons::YesNo).blocking_show();
+    if !yes { return Ok(json!({ "ok": false, "cancelled": true })); }
+    let exe = match crate::update::fetch_installer(&tag) { Ok(p) => p, Err(e) => return Ok(json!({ "ok": false, "error": e })) };
+    if let Err(e) = crate::update::run_installer(&exe) { return Ok(json!({ "ok": false, "error": e })); }
+    std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(400)); std::process::exit(0); });
+    Ok(json!({ "ok": true }))
+}
+
+#[tauri::command]
+pub fn music_get(w: WebviewWindow, ctx: C) -> Value {
+    if !is_status(&w) { return Value::Null; }
+    let key_set = !ctx.config.lock().unwrap().youtube_api_key.is_empty() || std::env::var("YOUTUBE_API_KEY").map_or(false, |k| !k.is_empty());
+    let volume = ctx.store.lock().unwrap().num("volume").unwrap_or(0.7);
+    json!({ "tracks": ctx.music.tracks(), "state": ctx.music_state.lock().unwrap().clone(), "volume": volume, "youtubeSet": key_set })
+}
+#[tauri::command]
+pub fn music_setvolume(w: WebviewWindow, ctx: C, v: Value) { if is_status(&w) { if let Some(v) = volume_ok(&v) { ctx.set_pref("volume", json!(v)); } } }
+#[tauri::command]
+pub fn music_languages(w: WebviewWindow) -> Value { if is_status(&w) { crate::music::Music::languages() } else { json!([]) } }
+
+#[tauri::command]
+pub async fn music_search(w: WebviewWindow, ctx: C<'_>, source: String, query: String, language: Option<String>) -> Result<Value, String> {
+    if !is_status(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let key = { let k = ctx.config.lock().unwrap().youtube_api_key.clone(); if k.is_empty() { std::env::var("YOUTUBE_API_KEY").unwrap_or_default() } else { k } };
+    let r = ctx.music.search(&source, &query, language.as_deref().unwrap_or(""), &key);
+    Ok(match r {
+        Ok((tracks, cached)) => json!({ "ok": true, "cached": cached, "results": ctx.music.remember(&tracks) }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    })
+}
+
+#[tauri::command]
+pub fn music_add(w: WebviewWindow, ctx: C, rid: String, play: Option<bool>) -> Value {
+    if !is_status(&w) { return json!({ "ok": false, "error": NOPE }); }
+    let Some(t): Option<Track> = ctx.music.recall(&rid) else { return json!({ "ok": false, "error": "That result expired. Search again." }) };
+    match ctx.music.add(&t) {
+        Ok(id) => {
+            ctx.send_music_list();
+            if play == Some(true) { ctx.music_command("play-id", Some(id)); } else if ctx.music.count() == 1 { ctx.music_command("play", None); }
+            json!({ "ok": true, "id": id })
+        }
+        Err(e) => json!({ "ok": false, "error": e }),
+    }
+}
+#[tauri::command]
+pub fn music_remove(w: WebviewWindow, ctx: C, id: Value) { if is_status(&w) { if let Some(i) = id.as_i64().or_else(|| id.as_f64().map(|f| f as i64)) { ctx.music.remove(i); ctx.send_music_list(); } } }
+#[tauri::command]
+pub fn music_clear(w: WebviewWindow, ctx: C) { if is_status(&w) { ctx.music.clear(); ctx.send_music_list(); } }
+#[tauri::command]
+pub fn music_play(w: WebviewWindow, ctx: C, id: Value) { if is_status(&w) { if let Some(i) = id.as_i64().or_else(|| id.as_f64().map(|f| f as i64)) { ctx.music_command("play-id", Some(i)); } } }
+#[tauri::command]
+pub fn music_cmd(w: WebviewWindow, ctx: C, action: String) { if is_status(&w) && ["toggle", "prev", "next"].contains(&action.as_str()) { ctx.music_command(&action, None); } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_devops_https_links() {
+        assert!(devops_url_ok("https://dev.azure.com/acme/P/_workitems/edit/5"));
+        assert!(devops_url_ok("https://acme.visualstudio.com/P"));
+        assert!(!devops_url_ok("http://dev.azure.com/x"));
+        assert!(!devops_url_ok("https://dev.azure.com.evil.com/x"));
+        assert!(!devops_url_ok("https://evil.com/dev.azure.com"));
+        assert!(!devops_url_ok("https://dev.azure.com@evil.com/"));
+        assert!(!devops_url_ok("file:///c:/windows"));
+    }
+    #[test]
+    fn clipboard_only_takes_session_ids() {
+        let id = "0123abcd-4567-89ab-cdef-0123456789ab";
+        assert!(copyable(id) && copyable(&format!("claude --resume {id}")));
+        assert!(!copyable("rm -rf /") && !copyable(&format!("{id}; calc")) && !copyable("0123ABCD-4567-89ab-cdef-0123456789ab"));
+    }
+}

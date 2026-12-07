@@ -1,0 +1,23 @@
+{
+  "name": "mimi-companion",
+  "version": "1.0.0",
+  "description": "3D desktop companion",
+  "scripts": {
+    "build:work-manager": "powershell -NoProfile -ExecutionPolicy Bypass -File ../server/build-release.ps1",
+    "build:web": "node build-web.js",
+    "tauri": "tauri",
+    "app:dev": "npm run build:web && tauri dev",
+    "app:build": "npm run build:web && npm run build:work-manager && tauri build"
+  },
+  "keywords": [],
+  "author": "Koushik",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "esbuild": "^0.28.2"
+  }
+}

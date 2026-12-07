@@ -1,0 +1,297 @@
+use crate::config::{vstr, Config};
+use anyhow::{anyhow, bail, Result};
+use regex::Regex;
+use serde_json::{json, Value};
+use std::sync::LazyLock;
+use std::time::Duration;
+
+const MAX_TEXT: usize = 20_000;
+const BLOCK_TAGS: [&str; 12] = ["p", "div", "br", "li", "ul", "ol", "tr", "h1", "h2", "h3", "h4", "table"];
+
+#[derive(Clone, Debug)]
+pub struct Card {
+    pub number: i64,
+    pub revision: i64,
+    pub ty: String,
+    pub title: String,
+    pub description: String,
+    pub acceptance: String,
+    pub environment: Option<String>,
+    pub assigned_at: String,
+    pub links: String,
+    pub ado_state: String,
+}
+
+static WS_RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]+").unwrap());
+static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n+").unwrap());
+
+fn named_entity(n: &str) -> Option<&'static str> {
+    Some(match n {
+        "amp" => "&", "lt" => "<", "gt" => ">", "quot" => "\"", "apos" => "'", "nbsp" => "\u{a0}",
+        "copy" => "©", "reg" => "®", "trade" => "™", "ndash" => "–", "mdash" => "—", "hellip" => "…",
+        "lsquo" => "‘", "rsquo" => "’", "ldquo" => "“", "rdquo" => "”", "bull" => "•", "middot" => "·",
+        "laquo" => "«", "raquo" => "»", "euro" => "€", "times" => "×", "rarr" => "→", "larr" => "←",
+        _ => return None,
+    })
+}
+
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i + 1..];
+        let end = tail.find(';').filter(|&e| e <= 10);
+        let decoded = end.and_then(|e| {
+            let name = &tail[..e];
+            let ch = if let Some(num) = name.strip_prefix('#') {
+                let n = if let Some(h) = num.strip_prefix(['x', 'X']) { u32::from_str_radix(h, 16).ok() } else { num.parse().ok() };
+                n.and_then(char::from_u32).map(|c| c.to_string())
+            } else {
+                named_entity(name).map(String::from)
+            };
+            ch.map(|c| (c, e))
+        });
+        match decoded {
+            Some((c, e)) => { out.push_str(&c); rest = &tail[e + 1..]; }
+            None => { out.push('&'); rest = tail; }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn html_to_text(html: &str) -> String {
+    if html.is_empty() {
+        return String::new();
+    }
+    let mut parts = String::new();
+    let mut rest = html;
+    while let Some(i) = rest.find('<') {
+        parts.push_str(&decode_entities(&rest[..i]));
+        let tail = &rest[i..];
+        if tail.starts_with("<!--") {
+            rest = tail.find("-->").map_or("", |e| &tail[e + 3..]);
+            continue;
+        }
+        let next = tail[1..].chars().next();
+        if !next.map_or(false, |c| c.is_ascii_alphabetic() || c == '/') {
+            parts.push('<');
+            rest = &tail[1..];
+            continue;
+        }
+        let mut q: Option<char> = None;
+        let mut end = None;
+        for (j, c) in tail.char_indices().skip(1) {
+            match (q, c) {
+                (None, '"') | (None, '\'') => q = Some(c),
+                (Some(x), c) if x == c => q = None,
+                (None, '>') => { end = Some(j); break; }
+                _ => {}
+            }
+        }
+        let Some(end) = end else {
+            parts.push_str(&decode_entities(tail));
+            rest = "";
+            break;
+        };
+        let inner = &tail[1..end];
+        let closing = inner.starts_with('/');
+        let self_closing = inner.ends_with('/');
+        let name: String = inner.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+        let block = BLOCK_TAGS.contains(&name.as_str());
+        if closing {
+            if block { parts.push('\n'); }
+        } else {
+            if block { parts.push('\n'); }
+            if name == "li" { parts.push_str("- "); }
+            if self_closing && block { parts.push('\n'); }
+        }
+        rest = &tail[end + 1..];
+    }
+    parts.push_str(&decode_entities(rest));
+    let text = parts.replace('\u{a0}', " ");
+    let text = WS_RUN.replace_all(&text, " ");
+    let text = BLANKS.replace_all(&text, "\n\n");
+    crate::util::head_chars(text.trim(), MAX_TEXT)
+}
+
+pub trait CardSource {
+    fn fetch(&self) -> Result<Vec<Card>>;
+    fn current_state(&self, _number: i64) -> Option<Result<String>> { None }
+}
+
+pub struct MockSource(pub String);
+
+fn jstr(d: &Value, k: &str) -> String { d.get(k).filter(|v| !v.is_null()).map(vstr).unwrap_or_default() }
+fn jint(d: &Value, k: &str, default: i64) -> Result<i64> {
+    match d.get(k) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).ok_or_else(|| anyhow!("{k} must be a number")),
+    }
+}
+
+impl CardSource for MockSource {
+    fn fetch(&self) -> Result<Vec<Card>> {
+        let v: Value = serde_json::from_str(std::fs::read_to_string(&self.0)?.trim_start_matches('\u{feff}'))?;
+        let arr = v.as_array().ok_or_else(|| anyhow!("mock file must hold a JSON list"))?;
+        arr.iter().map(|d| Ok(Card {
+            number: jint(d, "number", -1).and_then(|n| if n < 0 { Err(anyhow!("number is required")) } else { Ok(n) })?,
+            revision: jint(d, "revision", 1)?,
+            ty: jstr(d, "type"),
+            title: jstr(d, "title"),
+            description: html_to_text(&jstr(d, "description")),
+            acceptance: html_to_text(&jstr(d, "acceptance")),
+            environment: Some(jstr(d, "environment")).filter(|s| !s.is_empty()),
+            assigned_at: Some(jstr(d, "assigned_at")).filter(|s| !s.is_empty()).unwrap_or_else(|| "1970-01-01T00:00:00Z".into()),
+            links: jstr(d, "links"),
+            ado_state: jstr(d, "ado_state"),
+        })).collect()
+    }
+}
+
+fn wiql_quote(v: &str) -> String { format!("'{}'", v.replace('\'', "''")) }
+
+fn url_quote(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"_.-~/".contains(&b) { o.push(b as char) } else { o.push_str(&format!("%{b:02X}")) }
+    }
+    o
+}
+
+pub struct AdoSource {
+    cfg: Config,
+    agent: ureq::Agent,
+}
+
+const API: &str = "7.1";
+
+impl AdoSource {
+    pub fn new(cfg: &Config) -> Self {
+        AdoSource { cfg: cfg.clone(), agent: ureq::AgentBuilder::new().timeout(Duration::from_secs(60)).build() }
+    }
+
+    fn http(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value> {
+        let req = self.agent.request(method, url)
+            .set("Authorization", &self.cfg.auth_header()?)
+            .set("Accept", "application/json");
+        let resp = match body {
+            Some(b) => req.send_json(b),
+            None => req.call(),
+        };
+        match resp {
+            Ok(r) => Ok(r.into_json()?),
+            Err(ureq::Error::Status(code, _)) => bail!("Azure DevOps returned HTTP {code} for {method} {url}"),
+            Err(e) => bail!("Azure DevOps unreachable: {e}"),
+        }
+    }
+
+    pub fn build_wiql(&self) -> String {
+        let types = self.cfg.work_item_types.iter().map(|t| wiql_quote(t)).collect::<Vec<_>>().join(", ");
+        let states = self.cfg.states.iter().map(|t| wiql_quote(t)).collect::<Vec<_>>().join(", ");
+        format!("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me \
+                 AND [System.WorkItemType] IN ({types}) AND [System.State] IN ({states}) ORDER BY [System.ChangedDate] ASC")
+    }
+
+    fn linked(relations: Option<&Value>) -> String {
+        let mut found: Vec<&str> = vec![];
+        for r in relations.and_then(|r| r.as_array()).into_iter().flatten() {
+            let name = r.get("attributes").and_then(|a| a.get("name")).map(vstr).unwrap_or_default();
+            let url = r.get("url").map(vstr).unwrap_or_default();
+            if name == "Pull Request" || name == "Branch" || url.contains("/Git/PullRequestId/") || url.contains("/Git/Ref/") {
+                let label = if url.contains("PullRequestId") || name == "Pull Request" { "Pull Request" } else { "Branch" };
+                if !found.contains(&label) { found.push(label); }
+            }
+        }
+        found.join(", ")
+    }
+
+    fn to_card(f: &Value, env_field: &str, relations: Option<&Value>) -> Result<Card> {
+        let mut desc = html_to_text(&jstr(f, "System.Description"));
+        let repro = html_to_text(&jstr(f, "Microsoft.VSTS.TCM.ReproSteps"));
+        if !repro.is_empty() {
+            desc = crate::util::head_chars(format!("{desc}\n\nRepro steps:\n{repro}").trim(), MAX_TEXT);
+        }
+        let env = if env_field.is_empty() {
+            None
+        } else {
+            match f.get(env_field) {
+                Some(Value::Object(o)) => o.get("displayName").map(vstr),
+                Some(Value::Null) | None => None,
+                Some(v) => Some(vstr(v)),
+            }
+        }
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+        let wit = jstr(f, "System.WorkItemType");
+        Ok(Card {
+            number: jint(f, "System.Id", -1)?,
+            revision: jint(f, "System.Rev", 0)?,
+            ty: if wit.trim().eq_ignore_ascii_case("user story") { "Story".into() } else { wit },
+            title: jstr(f, "System.Title"),
+            description: desc,
+            acceptance: html_to_text(&jstr(f, "Microsoft.VSTS.Common.AcceptanceCriteria")),
+            environment: env,
+            assigned_at: Some(jstr(f, "System.ChangedDate")).filter(|s| !s.is_empty()).unwrap_or_else(|| "1970-01-01T00:00:00Z".into()),
+            links: Self::linked(relations),
+            ado_state: jstr(f, "System.State"),
+        })
+    }
+}
+
+impl CardSource for AdoSource {
+    fn current_state(&self, number: i64) -> Option<Result<String>> {
+        let url = format!("{}/_apis/wit/workitems/{number}?fields=System.State&api-version={API}", self.cfg.org_url);
+        Some(match self.http("GET", &url, None) {
+            Ok(v) => v.pointer("/fields/System.State").map(vstr).ok_or_else(|| anyhow!("unexpected Azure DevOps response")),
+            Err(e) if e.to_string().contains("HTTP 404") => Ok("Deleted".into()),
+            Err(e) => Err(e),
+        })
+    }
+
+    fn fetch(&self) -> Result<Vec<Card>> {
+        let base = format!("{}/{}", self.cfg.org_url, url_quote(&self.cfg.project));
+        let res = self.http("POST", &format!("{base}/_apis/wit/wiql?api-version={API}"), Some(json!({"query": self.build_wiql()})))?;
+        let ids: Vec<Value> = res.get("workItems").and_then(|w| w.as_array())
+            .map(|a| a.iter().filter_map(|w| w.get("id").cloned()).collect()).unwrap_or_default();
+        let mut cards = vec![];
+        for chunk in ids.chunks(200) {
+            let batch = self.http("POST", &format!("{}/_apis/wit/workitemsbatch?api-version={API}", self.cfg.org_url),
+                                  Some(json!({"ids": chunk, "$expand": "Relations"})))?;
+            for item in batch.get("value").and_then(|v| v.as_array()).into_iter().flatten() {
+                let mut f = item.get("fields").cloned().unwrap_or_else(|| json!({}));
+                let o = f.as_object_mut().ok_or_else(|| anyhow!("unexpected work item shape"))?;
+                if let Some(id) = item.get("id") { o.entry("System.Id").or_insert(id.clone()); }
+                if let Some(rev) = item.get("rev") { o.entry("System.Rev").or_insert(rev.clone()); }
+                cards.push(Self::to_card(&f, &self.cfg.environment_field, item.get("relations"))?);
+            }
+        }
+        cards.sort_by(|a, b| (&a.assigned_at, a.number).cmp(&(&b.assigned_at, b.number)));
+        Ok(cards)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_becomes_plain_text() {
+        let t = html_to_text("<p>Steps:</p><ul><li>open &amp; click</li><li>boom&nbsp;now</li></ul><!-- c --><br/>done &#65;&#x42;");
+        assert_eq!(t, "Steps:
+
+- open & click
+
+- boom now
+
+done AB");
+        assert_eq!(html_to_text(""), "");
+        assert_eq!(html_to_text("1 < 2 & 3"), "1 < 2 & 3");
+    }
+
+    #[test]
+    fn wiql_escapes_quotes() {
+        assert_eq!(wiql_quote("O'Brien"), "'O''Brien'");
+    }
+}

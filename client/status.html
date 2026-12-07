@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en" data-theme="graphite"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Manager</title>
+<link rel="stylesheet" href="theme.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark">⌘</div><div><h1>Work Manager</h1><p>Your connected micro-services workspace</p></div></div>
+    <div class="top-actions">
+      <span id="pill" class="status-chip gray">…</span>
+      <button class="btn" id="viewToggle"><span id="viewIcon">▦</span><span id="viewLabel">Collage view</span></button>
+      <button class="btn icon secondary" id="gear" title="Settings" aria-label="Settings">⚙</button>
+    </div>
+  </header>
+
+  <nav class="service-tabs" id="tabs">
+    <button class="service-tab" data-service="work"><span>▤</span> Work Manager <span class="tab-active" hidden>ACTIVE</span></button>
+    <button class="service-tab" data-service="music"><span>♫</span> Music <span class="tab-active" hidden>ACTIVE</span></button>
+  </nav>
+
+  <main id="focus">
+    <div id="workView">
+      <section id="notConfigured" class="panel panel-pad" hidden style="max-width:640px;margin:40px auto;text-align:center;padding:28px 24px">
+        <h2 style="font-size:20px;margin:0 0 10px">Configure the keys and repos</h2>
+        <div style="margin-bottom:8px">The Work Manager is not set up yet. Click the ⚙ at the top right (or the button below) to enter your Azure DevOps details, pick your repos folder and choose the repos.</div>
+        <div class="tiny" id="ncMissing" style="margin-bottom:16px"></div>
+        <button class="btn primary" id="ncOpen">Open Settings</button>
+      </section>
+
+      <div id="dash">
+        <div class="panel panel-pad">
+          <div class="section-head">
+            <div><h2>ADO Board</h2><div class="tiny">My assigned Azure DevOps work items</div></div>
+            <span class="status-chip gray" id="adoChip" hidden></span>
+          </div>
+          <div class="poll-strip">
+            <div class="metric"><div class="eyebrow">NEXT POLL</div><strong class="countdown" id="next">--:--:--</strong></div>
+            <div class="metric"><div class="eyebrow">LAST POLL</div><strong id="last">--:--:--</strong></div>
+            <div class="metric last"><div class="eyebrow">MY WORK ITEMS</div><strong id="itemCount">0</strong></div>
+            <div class="poll-actions">
+              <button class="btn small" id="pollNow">↻ Poll latest</button>
+              <button class="btn small secondary" id="board">↗ Open ADO board</button>
+            </div>
+          </div>
+          <div class="eyebrow stat-label">In Azure DevOps</div>
+          <div class="stat-row" id="adoStats"></div>
+          <div class="eyebrow stat-label">Development status</div>
+          <div class="stat-row" id="devStats"></div>
+        </div>
+
+        <div id="multi" class="multi" hidden><button class="btn small primary" id="sendAll"></button><span class="tiny">Sends every answer you typed. The cards then run one at a time, in queue order.</span></div>
+
+        <div class="content-grid">
+          <section class="panel panel-pad table-panel">
+            <div class="section-head">
+              <div><h3>My work items</h3><div class="tiny">Select a card to inspect progress and what it needs from you</div></div>
+              <span class="status-chip blue" id="matchChip">0 matching</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <colgroup><col style="width:64px"><col style="width:62px"><col style="width:100px"><col style="width:170px"><col style="width:178px"><col style="width:120px"><col style="width:190px"></colgroup>
+                <thead><tr id="thead"></tr></thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+            <div id="empty" class="empty" hidden>No cards match.</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+              <span class="tiny">Filters are available from each column heading.</span>
+              <button class="btn ghost small" id="clearAllFilters">Clear all filters</button>
+            </div>
+          </section>
+          <aside class="panel panel-pad detail-card" id="detail"></aside>
+        </div>
+      </div>
+    </div>
+
+    <div id="musicView" hidden>
+      <div class="music-layout">
+        <section class="panel panel-pad">
+          <div class="section-head">
+            <div><h2>Music</h2><div class="tiny">Find music and organize your playlist</div></div>
+            <span class="status-chip blue" id="mCount">0 songs</span>
+          </div>
+          <div class="search-box" style="margin-top:14px"><span class="muted">⌕</span><input id="mq" type="text" maxlength="80" autocomplete="off" placeholder="Search a song, artist or mix…"></div>
+          <div class="filter-row">
+                        <div class="filter-control"><label for="mlang">Language</label><select class="field" id="mlang"><option value="">Any language</option></select></div>
+            <button class="btn" id="msearch">Search</button>
+          </div>
+          <div class="note-line" id="jamHint" hidden><span id="jamHintText">YouTube needs a free API key (Google Cloud, YouTube Data API v3).</span> <button class="btn small secondary" id="jamOpen">Add it in Settings</button></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:17px"><h3 style="margin:0;font-size:13px">Search results</h3><span class="tiny" id="mmsg"></span></div>
+          <div id="mresults"></div>
+          <div class="tiny" style="margin-top:12px">Pick any song and play it on demand. Songs play in YouTube's own player, so YouTube's ads can appear. Only what you type in the search box is sent.</div>
+        </section>
+        <aside class="panel panel-pad">
+          <div class="section-head"><h3>Your playlist</h3><button class="btn small secondary" id="clearAll">Clear</button></div>
+          <div id="tracks"></div>
+          <div class="player-box">
+            <div class="eyebrow">Now playing</div>
+            <strong id="now">Nothing playing</strong>
+            <div class="muted tiny" id="count"></div>
+            <div class="controls">
+              <button class="btn small secondary" id="mPrev" title="Previous">⏮</button>
+              <button class="btn small primary" id="mPlay" title="Play / pause">▶</button>
+              <button class="btn small secondary" id="mNext" title="Next">⏭</button>
+              <input id="vol" type="range" min="0" max="1" step="0.05" title="Volume">
+            </div>
+          </div>
+          <div class="tiny" style="margin-top:10px">Songs are streamed from the web while they play; nothing is downloaded to disk.</div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <main id="collage" hidden>
+    <div class="collage-config">
+      <div><b style="font-size:13px">Collage workspace</b><div class="tiny">Both services remain visible. Adjust the layout to your preference.</div></div>
+      <div class="segmented" id="posSeg"><button data-position="left">Work Manager left</button><button data-position="right">Work Manager right</button></div>
+      <div class="resize-control"><span class="tiny">Work Manager width</span><input type="range" min="35" max="65" step="5" id="workWidth"><b id="widthLabel">55%</b></div>
+    </div>
+    <div class="collage-grid" id="collageGrid">
+      <section class="panel collage-panel work" id="cWorkPanel"><div class="panel-pad" id="cWork"></div></section>
+      <section class="panel collage-panel music" id="cMusicPanel"><div class="panel-pad">
+        <div class="section-head"><h3>Music</h3><span class="status-chip blue" id="cCount">0 songs</span></div>
+        <div class="search-box" style="margin-top:12px"><span class="muted">⌕</span><input id="c_mq" type="text" maxlength="80" autocomplete="off" placeholder="Search a song, artist or mix"></div>
+        <div class="filter-row">
+                    <div class="filter-control"><label for="c_mlang">Language</label><select class="field" id="c_mlang"><option value="">Any language</option></select></div>
+        </div>
+        <div style="display:flex;gap:7px;margin-top:10px"><button class="btn small" id="c_msearch">Search</button><span class="tiny" id="c_mmsg" style="align-self:center"></span></div>
+        <div class="eyebrow" style="margin-top:15px">Search results</div>
+        <div id="c_mresults"></div>
+        <div class="eyebrow" style="margin-top:15px">Your playlist</div>
+        <div id="c_tracks"></div>
+        <div class="player-box">
+          <div class="eyebrow">Now playing</div>
+          <strong id="c_now">Nothing playing</strong>
+          <div class="controls"><button class="btn small secondary" id="c_mPrev">⏮</button><button class="btn small primary" id="c_mPlay">▶</button><button class="btn small secondary" id="c_mNext">⏭</button></div>
+        </div>
+      </div></section>
+    </div>
+  </main>
+
+  <footer class="app-footer"><span>WORK MANAGER · SERVICE WORKSPACE</span><span id="footView">FOCUS VIEW</span></footer>
+</div>
+<script src="status.js"></script>
+</body></html>
