@@ -38,7 +38,7 @@ struct LibraryView {
     items: Vec<Item>,
 }
 
-fn user_dir() -> PathBuf {
+pub(crate) fn user_dir() -> PathBuf {
     std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(".")).join("Mimi")
 }
 
@@ -179,7 +179,7 @@ fn main() {
             cmds::work_manager_pollminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
             cmds::work_manager_answer, cmds::music_get, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
-            cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
+            cmds::app_data_delete, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

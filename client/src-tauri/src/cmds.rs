@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::menu::ContextMenu;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
@@ -328,6 +328,39 @@ pub fn settings_pref(w: WebviewWindow, ctx: C, key: String, value: Value) -> boo
     };
     if ok { ctx.set_pref(&key, value); }
     ok
+}
+
+const WORK_FILES: [&str; 14] = ["summary.txt", "queue_state.json", "loop_state.json", "loop.pid", "claude.lock", "offline.flag", "mode.txt",
+    "poll_minutes.txt", "poll_now", "events.jsonl", "services.json", "work-manager.log", "start.err", "approve"];
+
+/// Deletes Mimi's settings, playlist, companions and saved token (and, if asked, the Work Manager's queue and logs), then quits.
+/// The native confirmation is asked here, so a page cannot skip it.
+#[tauri::command]
+pub async fn app_data_delete(w: WebviewWindow, ctx: C<'_>, work_data: bool) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let dir = crate::user_dir();
+    if dir.file_name().and_then(|n| n.to_str()) != Some("Mimi") { return Ok(json!({ "ok": false, "error": "Unexpected data folder; nothing was deleted." })); }
+    let data = ctx.wm_config.data_dir();
+    let mut what = format!("This permanently deletes Mimi's settings, playlist, companion models and saved Azure DevOps token ({}).", dir.display());
+    if work_data { what.push_str(&format!("
+
+It also deletes the Work Manager's queue, run log and flags in {}.", data.display())); }
+    what.push_str("
+
+Mimi will then close. Delete everything?");
+    let yes = ctx.app.dialog().message(what).title("Delete Mimi data").kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::YesNo).blocking_show();
+    if !yes { return Ok(json!({ "ok": false, "cancelled": true })); }
+    let r = ctx.runner.stop(&data);
+    if r["ok"] != true { return Ok(json!({ "ok": false, "error": r["message"] })); }
+    let mut failed: Vec<String> = vec![];
+    if let Err(e) = ctx.wm.clear_pat() { failed.push(e); }
+    if work_data {
+        for f in WORK_FILES { let p = data.join(f); if p.is_dir() { let _ = std::fs::remove_dir_all(&p); } else if p.exists() { let _ = std::fs::remove_file(&p); } }
+    }
+    if dir.exists() { if let Err(e) = std::fs::remove_dir_all(&dir) { failed.push(format!("{}: {e}", dir.display())); } }
+    if !failed.is_empty() { return Ok(json!({ "ok": false, "error": format!("Some data could not be deleted: {}", failed.join("; ")) })); }
+    std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(600)); std::process::exit(0); });
+    Ok(json!({ "ok": true }))
 }
 
 #[tauri::command]

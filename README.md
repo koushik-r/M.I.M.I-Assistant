@@ -44,7 +44,7 @@ She sleeps after 3 minutes without input and cries if ignored for 12 minutes whi
 
 ### Settings
 Tray, **Work Manager…**, then ⚙. Three tabs:
-- **General**: name, hotkey, port, start state, backend, events file, themes (Graphite & Teal, Arctic Light, Forest, Midnight Plum), default view (focus or collage), size and movement. Port and events file need a restart.
+- **General**: name, hotkey, port, start state, backend, events file, themes (Graphite & Teal, Arctic Light, Forest, Midnight Plum), default view (focus or collage), size and movement, and **Delete app data** (settings, playlist, companions and saved token, optionally the Work Manager queue and logs; asks first, then closes Mimi). Port and events file need a restart.
 - **Work Manager**: start/stop, Azure DevOps connection (token or `az login`), folders, repos, work items, poll interval.
 - **Music**: YouTube API key, volume.
 

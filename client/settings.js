@@ -39,6 +39,12 @@ function renderPrefs() {
 }
 for (const b of $('size').querySelectorAll('button')) b.onclick = async () => { await api.pref('size', Number(b.dataset.v)); load(); };
 $('roam').onchange = async () => { await api.pref('roam', $('roam').value); load(); };
+$('delData').onclick = async () => {
+  const m = $('delMsg'); m.className = 'msg'; m.textContent = '';
+  const r = await api.deleteData($('delWork').checked);
+  if (r && r.ok) { m.className = 'msg ok'; m.textContent = 'Deleted. Closing Mimi...'; }
+  else if (r && !r.cancelled) { m.className = 'msg err'; m.textContent = (r && r.error) || 'Could not delete'; }
+};
 $('saveGeneral').onclick = async () => {
   const c = {};
   for (const k of FIELDS) c[k] = $(k).value;
