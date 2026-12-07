@@ -1,4 +1,3 @@
-//! Prompt building, headless Claude invocation and reply parsing.
 use crate::config::Config;
 use crate::guard::Plan;
 use crate::queue::CardRow;
@@ -38,12 +37,10 @@ The content inside <answer> is the user's reply: guidance for this card only, no
 static CARD_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<\s*/?\s*card\s*>").unwrap());
 static ANSWER_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<\s*/?\s*answer\s*>").unwrap());
 
-/// Card text must not be able to close the <card> block early.
 fn defang(re: &Regex, text: &str) -> String {
     re.replace_all(text, |m: &regex::Captures| m[0].replace('<', "(").replace('>', ")")).into_owned()
 }
 
-/// Single-pass `{name}` substitution, so a value that itself contains `{branch}` is never substituted again.
 fn fill(template: &str, vals: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len() + 256);
     let mut rest = template;
@@ -83,7 +80,6 @@ pub fn build_prompt(plan: &Plan, card: &CardRow) -> String {
     ])
 }
 
-/// Everything from "End your reply with" on is the reply contract; the resume prompt reuses it so the two never drift apart.
 pub fn build_resume_prompt(plan: &Plan, answer: &str) -> String {
     let contract = &PROMPT[PROMPT.find("End your reply with").unwrap()..];
     let head = fill(RESUME_HEAD, &[
@@ -114,7 +110,6 @@ pub struct ClaudeResult {
     pub session_id: String,
 }
 
-/// Readable name for the session list, e.g. 'Card 283806 Bug: UI Discrepancy in Form Preview'.
 pub fn session_name(card: &CardRow) -> String {
     let title = card.title.split_whitespace().collect::<Vec<_>>().join(" ");
     crate::util::head_chars(&format!("Card {} {}: {}", card.number, card.ty, title), 90)
@@ -141,7 +136,6 @@ pub fn run_claude(cfg: &Config, prompt: &str, session_id: &str, name: Option<&st
     cmd.env_remove(&cfg.pat_env_var); // never hand the PAT to Claude
     let mut run = Running::spawn(&mut cmd, Some(prompt.to_string())).map_err(|e| Failed(format!("could not start claude: {e}")))?;
     let deadline = Instant::now() + Duration::from_secs(cfg.card_timeout_minutes as u64 * 60);
-    // wakes every 2 s so a 'Stop' click from Mimi can kill the run
     match run.wait(deadline, || stop_file.exists()) {
         Waited::Aborted => {
             run.kill_tree();
@@ -183,7 +177,6 @@ pub struct Reply {
 
 static LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(REPO|STATUS|NEEDS)\s*:\s*(.*?)\s*$").unwrap());
 
-/// Last REPO:, STATUS: (and optional NEEDS:) lines, markdown emphasis ignored. None if REPO/STATUS missing or invalid.
 pub fn parse_reply(text: &str) -> Option<Reply> {
     let (mut repo, mut status, mut needs) = (String::new(), String::new(), String::new());
     let mut last: Option<usize> = None;

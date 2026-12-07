@@ -1,26 +1,3 @@
-//! The Work Manager's only storage: the summary file (`summary.txt`). No database.
-//!
-//! Layout of the file:
-//!
-//! ```text
-//! ######## MIMI DATA (...) ########
-//! log_month: 2026-12
-//! next_id: 3
-//! acked: 1,2
-//! [card]
-//! id: 1
-//! number: 501
-//! title: Fix login
-//! ...
-//! [/card]
-//! ######## END MIMI DATA ########
-//!
-//! === Run started: 2026-12-07 10:00:00 ===
-//! Card1: ...                          <- the human-readable run log, appended to
-//! ```
-//!
-//! Every change is one locked read-modify-write that replaces the file atomically, so the Mimi CLI and the running loop
-//! can both use it. A file with no data block (an old summary.txt) is read as an empty queue plus its log.
 use crate::queue::CardRow;
 use anyhow::{bail, Result};
 use std::collections::{BTreeSet, HashMap};
@@ -201,7 +178,6 @@ impl Doc {
     }
 }
 
-// ------------------------------------------------------------------- locking
 struct LockGuard(PathBuf);
 
 impl Drop for LockGuard {
@@ -231,8 +207,6 @@ fn lock(path: &Path) -> Result<LockGuard> {
     }
 }
 
-// ----------------------------------------------------------------- read/write
-/// Reads the file without locking: writers replace it atomically, so a reader always sees a whole file.
 pub fn read(path: &Path) -> Result<Doc> {
     Ok(match fs::read(path) {
         Ok(b) => Doc::parse(&String::from_utf8_lossy(&b)),
@@ -240,7 +214,6 @@ pub fn read(path: &Path) -> Result<Doc> {
     })
 }
 
-/// One locked read-modify-write. The file is only rewritten when `f` changed something.
 pub fn update<R>(path: &Path, f: impl FnOnce(&mut Doc) -> Result<R>) -> Result<R> {
     if let Some(p) = path.parent() {
         let _ = fs::create_dir_all(p);

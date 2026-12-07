@@ -1,4 +1,3 @@
-//! Preflight checks: `mimi-work-manager doctor [--online]`. Read-only.
 use crate::config::Config;
 use crate::{companion, gitops, services};
 use std::path::Path;
@@ -76,9 +75,9 @@ pub fn run_doctor(cfg: &Config, online: bool) -> Vec<(&'static str, String)> {
             Err(e) => out.push(("FAIL", format!("{label} not writable: {} ({e})", d.display()))),
         }
     }
-    if !cfg.companion_dir.is_empty() {
-        if !companion::electron_exe(cfg).is_file() {
-            out.push(("WARN", format!("companion: Electron missing in {} (run `npm ci` there, then `node node_modules/electron/install.js`)", cfg.companion_dir)));
+    {
+        if companion::app_exe().is_none() {
+            out.push(("WARN", "companion: Mimi is not installed".into()));
         } else {
             let ev = std::fs::read_to_string(companion::app_config_path()).ok()
                 .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())

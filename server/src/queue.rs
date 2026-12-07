@@ -1,4 +1,3 @@
-//! The card queue, stored in the summary file (see store.rs). Strict one-at-a-time ordering; no database.
 use crate::sources::Card;
 use crate::store::{self, Data};
 use crate::util::now_iso;
@@ -40,7 +39,6 @@ pub struct CardRow {
     pub answer: String,
 }
 
-/// Optional column updates for `set_state`; `None` leaves a column alone, `Some("")` clears it.
 #[derive(Default)]
 pub struct Upd<'a> {
     pub reason: Option<&'a str>,
@@ -57,7 +55,6 @@ pub struct Upd<'a> {
     pub expect: Option<&'a str>,
 }
 
-// Strict processing order: Story, Bug, Defect, Issue; then oldest first within a type.
 fn rank(ty: &str) -> u8 {
     match ty { "Story" => 1, "Bug" => 2, "Defect" => 3, "Issue" => 4, _ => 99 }
 }
@@ -105,7 +102,6 @@ fn apply(d: &mut Data, id: i64, state: &str, u: &Upd) -> bool {
     true
 }
 
-/// Back to Queued, as for Retry: clears the previous outcome.
 fn back_to_queue(d: &mut Data, i: usize) {
     let c = &mut d.cards[i];
     c.state = "Queued".into();
@@ -130,7 +126,6 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// `path` is the summary file.
     pub fn open(path: &Path) -> Result<Queue> {
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p)?;
@@ -146,12 +141,9 @@ impl Queue {
         store::update(&self.path, |doc| f(&mut doc.data))
     }
 
-    /// Poller entry point: 'new', 'updated' or 'known'. A finished or blocked card is never silently re-run because
-    /// someone edited it; a still-Queued card with an older revision is refreshed in place.
     pub fn ingest(&self, c: &Card) -> Result<&'static str> {
         self.update(|d| {
             if d.cards.iter().any(|x| x.number == c.number && x.revision == c.revision) {
-                // same revision seen again: a Pull Request/branch may have been linked since; keep that current
                 for x in d.cards.iter_mut() {
                     if x.number == c.number && x.revision == c.revision && x.state == "Queued" && x.links != c.links {
                         x.links = c.links.clone();
@@ -203,7 +195,6 @@ impl Queue {
         Ok(latest(&d, number).map(|i| d.cards[i].clone()))
     }
 
-    /// After a successful poll: a Queued/halted/skipped card Azure DevOps no longer returns is flagged and never worked on.
     pub fn mark_off_board(&self, seen: &HashSet<i64>) -> Result<usize> {
         self.update(|d| {
             let mut n = 0;
@@ -252,13 +243,11 @@ impl Queue {
         Ok(self.data()?.cards.into_iter().filter(|c| c.state == "Running").collect())
     }
 
-    /// All unresolved blocking cards (NeedsInput/Failed/Skipped not yet acknowledged), in queue order.
     pub fn blockers(&self) -> Result<Vec<CardRow>> {
         let d = self.data()?;
         Ok(sorted(&d.cards).into_iter().filter(|c| is_blocker(&d, c)).collect())
     }
 
-    /// Atomic transition; with `expect`, only applies if the card is in that state.
     pub fn set_state(&self, card_id: i64, state: &str, u: Upd) -> Result<bool> {
         if !STATES.contains(&state) {
             bail!("invalid state {state}");
@@ -273,7 +262,6 @@ impl Queue {
         })
     }
 
-    /// Acknowledge every current blocker so the queue continues. Cards keep their state.
     pub fn resume(&self) -> Result<usize> {
         self.update(|d| {
             let ids: Vec<i64> = d.cards.iter().filter(|c| is_blocker(d, c)).map(|c| c.id).collect();
@@ -308,7 +296,6 @@ impl Queue {
         })
     }
 
-    /// Take a card off the dashboard for good: parked as Skipped ('Removed by user') and hidden.
     pub fn remove(&self, number: i64) -> Result<String> {
         self.update(|d| {
             let i = must_get(d, number)?;
@@ -322,7 +309,6 @@ impl Queue {
         })
     }
 
-    /// Put a NeedsInput/Failed/Skipped card back in the queue (keeps its session id).
     pub fn requeue(&self, number: i64, work_states: &[String]) -> Result<()> {
         self.update(|d| {
             let i = must_get(d, number)?;
@@ -335,7 +321,6 @@ impl Queue {
         })
     }
 
-    /// Your typed answer for a NeedsInput/Failed card: it goes back in the queue and its Claude session resumes with the text.
     pub fn give_answer(&self, number: i64, text: &str, work_states: &[String]) -> Result<()> {
         let text = text.trim();
         if text.is_empty() {

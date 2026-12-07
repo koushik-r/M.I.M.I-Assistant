@@ -2,40 +2,22 @@
   "name": "mimi-companion",
   "version": "1.0.0",
   "description": "3D desktop companion",
-  "main": "main.js",
   "scripts": {
-    "start": "electron .",
     "build:work-manager": "powershell -NoProfile -ExecutionPolicy Bypass -File ../server/build-release.ps1",
-    "predist": "npm run build:work-manager",
-    "dist": "electron-builder --win"
+    "build:web": "node build-web.js",
+    "tauri": "tauri",
+    "app:dev": "npm run build:web && tauri dev",
+    "app:build": "npm run build:web && npm run build:work-manager && tauri build"
   },
   "keywords": [],
   "author": "Koushik",
   "license": "UNLICENSED",
   "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
     "three": "^0.170.0"
   },
   "devDependencies": {
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0"
-  },
-  "productName": "Mimi",
-  "build": {
-    "appId": "local.mimi.companion",
-    "extraResources": [
-      { "from": "../server/target/release/mimi-work-manager.exe", "to": "mimi-work-manager.exe" }
-    ],
-    "files": [
-      "*.js",
-      "*.css",
-      "*.html",
-      "config.example.json",
-      "assets/**",
-      "renderer/**"
-    ],
-    "win": {
-      "target": "portable",
-      "artifactName": "Mimi.exe"
-    }
+    "@tauri-apps/cli": "^2.13.0",
+    "esbuild": "^0.28.2"
   }
 }

@@ -1,5 +1,3 @@
-//! Services (the repos the Work Manager works in) configured from Mimi's Settings: `<data_dir>/services.json`,
-//! merged over config.yaml's `repos:` and re-read every tick. Broken entries are skipped and reported, never fatal.
 use crate::config::{vstr, Config, RepoCfg};
 use regex::Regex;
 use serde_json::{json, Value};
@@ -109,13 +107,11 @@ pub fn merge(base: &BTreeMap<String, RepoCfg>, data_dir: &Path) -> BTreeMap<Stri
     repos
 }
 
-/// cfg with `repos` recomputed from config.yaml + services.json (call once per loop tick).
 pub fn refresh(cfg: &Config) -> Config {
     let repos = merge(&cfg.base_repos, &cfg.data_dir);
     if repos == cfg.repos { cfg.clone() } else { Config { repos, ..cfg.clone() } }
 }
 
-/// Every service (including disabled and broken ones) as JSON, plus a file-level note, for the snapshot.
 pub fn describe(cfg: &Config) -> (Vec<Value>, String) {
     let (resolved, problems) = resolve(&cfg.base_repos, &cfg.data_dir);
     let mut v: Vec<Svc> = resolved.into_values().collect();

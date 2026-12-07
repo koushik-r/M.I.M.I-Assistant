@@ -1,10 +1,8 @@
-//! Control of the desktop companion (Mimi, the Electron app in `companion.dir`), plus one-click start/stop of the loop.
-//! The app owns its own on/off state; this module only talks to its local endpoint (127.0.0.1:<port>) and starts it.
 use crate::config::Config;
 use crate::util::{detach, pid_alive, RunLock};
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -27,7 +25,6 @@ fn call(cfg: &Config, method: &str, path: &str, body: Option<Value>) -> Result<V
     }
 }
 
-/// `{'on': bool, 'unread': int}`, or None when the app is not running.
 pub fn status(cfg: &Config) -> Option<Value> {
     call(cfg, "GET", "/status", None).ok()
 }
@@ -51,24 +48,18 @@ pub fn quit_app(cfg: &Config) -> Result<()> {
     call(cfg, "POST", "/quit", Some(json!({}))).map(|_| ())
 }
 
-pub fn electron_exe(cfg: &Config) -> PathBuf {
-    Path::new(&cfg.companion_dir).join("node_modules").join("electron").join("dist").join("electron.exe")
+pub fn app_exe() -> Option<PathBuf> {
+    let dir = std::env::var("LOCALAPPDATA").map(PathBuf::from).ok()?.join("Mimi");
+    ["Mimi.exe", "mimi-app.exe"].iter().map(|n| dir.join(n)).find(|p| p.is_file())
 }
 
-/// Start the app (hidden: it is a tray app) if it is not already running.
 pub fn launch(cfg: &Config) -> String {
     if is_running(cfg) {
         return "already running".into();
     }
-    if cfg.companion_dir.is_empty() {
-        return "not running, and no companion folder is configured: start Mimi.exe (or `npm start` in mimi/) yourself".into();
-    }
-    let exe = electron_exe(cfg);
-    if !exe.is_file() {
-        return format!("not running and Electron is missing ({}); run `npm ci` in {}", exe.display(), cfg.companion_dir);
-    }
+    let Some(exe) = app_exe() else { return "not running, and Mimi is not installed".into() };
     let mut c = Command::new(&exe);
-    c.arg(".").current_dir(&cfg.companion_dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     detach(&mut c);
     if let Err(e) = c.spawn() {
         return format!("could not start: {e}");
@@ -87,15 +78,13 @@ pub fn app_config_path() -> PathBuf {
     base.join(APP_DATA_NAME).join("config.json")
 }
 
-/// Point the app at the Work Manager's event file (`eventsFile`). Keeps every other setting. Restart the app to apply.
 pub fn setup_config(cfg: &Config, name: Option<&str>, hotkey: Option<&str>) -> Result<(PathBuf, Value)> {
     let path = app_config_path();
     let mut current = if path.exists() {
         serde_json::from_str::<Value>(&std::fs::read_to_string(&path)?)
             .map_err(|_| anyhow!("{} is not valid JSON; fix or delete it first", path.display()))?
     } else {
-        let ex = Path::new(&cfg.companion_dir).join("config.example.json");
-        if ex.is_file() { serde_json::from_str(&std::fs::read_to_string(ex)?)? } else { json!({}) }
+        json!({})
     };
     let mut changes = json!({"eventsFile": cfg.companion_watch_file, "port": cfg.companion_port});
     if let Some(n) = name { changes["name"] = json!(n); }
@@ -108,7 +97,6 @@ pub fn setup_config(cfg: &Config, name: Option<&str>, hotkey: Option<&str>) -> R
     Ok((path, changes))
 }
 
-// ------------------------------------------------------------- start / stop
 pub fn loop_lock(cfg: &Config) -> RunLock {
     RunLock::new(cfg.data_dir.join("loop.pid"))
 }
@@ -147,7 +135,6 @@ pub fn start(cfg: &Config, config_path: Option<&str>) -> Vec<String> {
     out
 }
 
-/// Stops the Work Manager loop, but never while Claude is working on a card.
 pub fn stop(cfg: &Config) -> Vec<String> {
     let mut out = vec![];
     let card_lock = RunLock::new(cfg.lock_path());

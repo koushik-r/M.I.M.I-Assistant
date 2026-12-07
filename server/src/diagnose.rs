@@ -1,4 +1,3 @@
-//! Why a card is waiting on you, in plain words, and what to do about it.
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -52,7 +51,6 @@ fn kind_from_text(text: &str) -> &'static str {
     RULES.iter().find(|(_, re)| re.is_match(&t)).map_or("", |(k, _)| k)
 }
 
-/// (short label, suggested action); empty strings for states that are not waiting on the user.
 pub fn explain(state: &str, reason: &str, summary: &str, needs: &str) -> (String, String) {
     let needs = needs.to_uppercase();
     let s = |a: &str, b: &str| (a.to_string(), b.to_string());

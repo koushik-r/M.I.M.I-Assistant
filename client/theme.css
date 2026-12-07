@@ -128,7 +128,6 @@ input[type=checkbox]{accent-color:var(--accent)}
 
 .multi{display:flex;gap:10px;align-items:center;padding:8px 12px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;margin-top:12px}
 
-/* running card pipeline */
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes slide{0%{left:-40%}100%{left:100%}}
 .status-chip.spin::before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
@@ -149,7 +148,6 @@ tr.pipeline td{white-space:normal;overflow:visible;padding:14px 16px}
 .link.cur::after{content:"";position:absolute;top:0;bottom:0;width:40%;background:var(--accent);animation:slide 1.4s ease-in-out infinite}
 .warnline{margin-top:8px;color:var(--warn-fg);font-size:12px}
 
-/* music */
 .music-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(270px,.8fr);gap:14px;margin-top:14px;align-items:start}
 .search-box{display:flex;align-items:center;gap:9px;background:var(--field);border:1px solid var(--border2);border-radius:11px;padding:0 12px}
 .search-box input{background:transparent;border:0;outline:0;color:var(--text);padding:12px 0;width:100%;min-width:0;box-shadow:none}
@@ -171,7 +169,6 @@ tr.pipeline td{white-space:normal;overflow:visible;padding:14px 16px}
 .mini-track span{font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mini-track.now{background:var(--accent-soft)}
 
-/* collage */
 .collage-config{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 14px;padding:13px 15px;background:var(--panel2);border:1px solid var(--border);border-radius:12px}
 .segmented{display:flex;gap:4px;padding:3px;background:var(--field);border:1px solid var(--border);border-radius:9px}
 .segmented button{background:transparent;border:0;color:var(--muted);padding:7px 12px;border-radius:7px;font-size:11px;font-weight:650}
@@ -194,7 +191,6 @@ tr.pipeline td{white-space:normal;overflow:visible;padding:14px 16px}
 .playlist{width:100%;display:flex;align-items:center;gap:9px;text-align:left;border:1px solid var(--border);background:var(--panel2);color:var(--text);padding:10px;border-radius:9px;margin-top:8px}
 .playlist.active{background:var(--accent-soft);border-color:var(--accent)}
 
-/* settings */
 .settings-screen{max-width:980px;margin:4px auto 0}
 .settings-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:17px;gap:12px}
 .settings-head h2{font-size:24px;margin:0;color:var(--text)}

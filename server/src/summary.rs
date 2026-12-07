@@ -1,6 +1,3 @@
-//! The human-readable run log kept in the summary file (below the data block, see store.rs). Appended to only by the
-//! Work Manager. When the log was last written in an earlier month it is moved to <name>-YYYY-MM<ext> and a new log starts;
-//! the queue data stays in the main file.
 use crate::store;
 use anyhow::Result;
 use chrono::Local;

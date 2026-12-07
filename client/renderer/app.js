@@ -1,12 +1,12 @@
-// Roaming behaviour, emotion engine, chat, alerts and play.
-import { createStage, createAnimator } from './avatar.js';
+import { createStage } from './stage.js';
+import { createProceduralAdapter } from './adapters/procedural.js';
 import { createMusic } from './music.js';
 
 const api = window.companion;
 const $ = (id) => document.getElementById(id);
 const stageEl = $('pet'), bubble = $('bubble'), chat = $('chat'), panel = $('panel'), fx = $('fx');
 const stage = createStage($('canvas'));
-const animate = createAnimator(stage.avatar);
+stage.setAvatar(createProceduralAdapter());
 
 /* ---------- music player: her dance follows the beat ---------- */
 const player = $('player');
@@ -299,7 +299,6 @@ function think(dt) {
     pet.vy += 2200 * dt; pet.x += pet.vx * dt; pet.y += pet.vy * dt;
     if (pet.x < 40 || pet.x > innerWidth - 40) { pet.x = Math.max(40, Math.min(innerWidth - 40, pet.x)); pet.vx *= -0.6; }
     pet.y = Math.max(pet.y, H * 0.6);
-    // in "anywhere" and "stay" she settles where you put her instead of dropping to the floor
     const floats = (cfg.roam === 'anywhere' || cfg.roam === 'stay') && Math.hypot(pet.vx, pet.vy) < 300;
     if (floats || pet.y >= floor()) {
       const hard = pet.vy > 1100;
@@ -313,7 +312,6 @@ function think(dt) {
     return;
   }
 
-  // music: stay put and dance (wakes her up, and she does not fall asleep while it plays)
   if (music.playing) {
     if (mode !== 'idle') setMode('idle', 1);
     mood.energy = Math.max(mood.energy, 0.6); lastAttention = now;
@@ -321,7 +319,6 @@ function think(dt) {
     return;
   }
 
-  // you stepped away from the PC
   if (idleSeconds > 180 && mode !== 'sleep' && !alertQueue.length) setMode('sleep', 1e9);
   if (mode === 'sleep') {
     if (modeUntil > now + 1e6 && idleSeconds < 5) { setMode('idle', 4); feel('happy', 3); act('wave', 2); lastAttention = now; }
@@ -329,7 +326,6 @@ function think(dt) {
     return;
   }
 
-  // lonely after 12 minutes of being ignored while you are at the PC
   if (now - lastAttention > 720 && idleSeconds < 60) {
     setMode('idle', 12); feel('cry', 12); lastAttention = now - 420;
     say("You've been ignoring me…", { hold: 5000 });
@@ -367,9 +363,11 @@ function think(dt) {
 }
 
 /* ---------- frame loop ---------- */
-let prev = performance.now();
+let prev = performance.now(), lastDraw = 0;
 function frame(ts) {
   if (!running) return;
+  if (mode === 'sleep' && !drag && ts - lastDraw < 66) { raf = requestAnimationFrame(frame); return; }
+  lastDraw = ts;
   const dt = Math.min((ts - prev) / 1000, 0.05);
   prev = ts; now += dt;
 
@@ -398,7 +396,7 @@ function frame(ts) {
   const gaze = lookable
     ? { x: Math.max(-1, Math.min(1, (cursor.x - pet.x) / 500)), y: Math.max(-1, Math.min(1, (pet.y - 2.2 * u - cursor.y) / 400)) }
     : { x: 0, y: 0 };
-  animate({
+  stage.update({
     t: now, dt, pose, emotion, gesture, gestureT: now - mood.gStart, talking, dancePhase, beat: danceBeat, energy: m.energy,
     yaw: mode === 'walk' ? pet.yaw : 0, gaze: mode === 'walk' ? { x: 0, y: 0 } : gaze,
     swing: mode === 'held' ? Math.max(-0.5, Math.min(0.5, -pet.vx / 1500)) : 0,
@@ -414,10 +412,10 @@ function frame(ts) {
     else if (emotion === 'angry') { particle('💢', 'anger'); fxAt = now + 0.9; }
   }
 
-  // position everything
   const feetInCanvas = H * 0.958;
   stageEl.style.transform = `translate(${pet.x - W / 2}px, ${pet.y - feetInCanvas}px)`;
-  Object.assign(hit.style, { width: 2.5 * u + 'px', height: 3.9 * u + 'px', transform: `translate(${pet.x - 1.25 * u}px, ${pet.y - 3.9 * u}px)` });
+  const bnd = stage.avatar.bounds;
+  Object.assign(hit.style, { width: bnd.hitW * u + 'px', height: bnd.hitH * u + 'px', transform: `translate(${pet.x - bnd.hitW / 2 * u}px, ${pet.y - bnd.hitH * u}px)` });
   const place = (el, y) => {
     if (el.hidden) return;
     const x = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, pet.x - el.offsetWidth / 2));
@@ -436,7 +434,6 @@ function frame(ts) {
   }
   $('badge').style.transform = `translate(${pet.x + 0.8 * u}px, ${pet.y - 3.7 * u}px)`;
 
-  // click-through everywhere except her and her UI
   const el = cursor.x > -900 ? document.elementFromPoint(cursor.x, cursor.y) : null;
   const interactive = Boolean(drag || toy?.held || (el && el.closest('#hit, #chat, #panel, #player, .toy, #bubble')));
   if (interactive !== lastInteractive) { lastInteractive = interactive; api.interactive(interactive); }
@@ -454,6 +451,24 @@ api.on('config', (c) => {
 });
 api.on('cursor', (c) => { cursor.x = c.x; cursor.y = c.y; idleSeconds = c.idle; });
 api.on('alert', receive);
+
+/* ---------- worn companion: the built-in Mimi, or an imported VRM model (loaded only when one is chosen) ---------- */
+let wearSeq = 0;
+api.on('companion', async (c) => {
+  const seq = ++wearSeq;
+  const useMimi = () => { if (stage.avatar?.kind !== 'procedural') stage.setAvatar(createProceduralAdapter()); };
+  if (!c || !c.id || !api.companion) { useMimi(); return; }
+  try {
+    const [{ createVrmAdapter }, bytes] = await Promise.all([import('./adapters/vrm.js'), api.companion.read(c.id)]);
+    const next = await createVrmAdapter(bytes, { scale: c.scale, offsetY: c.offsetY });
+    if (seq !== wearSeq) { next.dispose(); return; }   // a newer choice arrived while this one loaded
+    stage.setAvatar(next);
+  } catch (err) {
+    if (seq !== wearSeq) return;
+    useMimi();
+    say(`I couldn't wear that companion: ${err.message}`, { hold: 4000 });
+  }
+});
 api.on('music-list', (list) => { fillList(list); playerOpen = true; });
 api.on('music', ({ action, id }) => {
   if (action === 'play') music.play();

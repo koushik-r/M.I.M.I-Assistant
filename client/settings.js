@@ -136,7 +136,6 @@ function renderWorkManagerConfig() {
 }
 $('d_reposBrowse').onclick = async () => { const f = await api.folder('Pick the folder that holds your repos'); if (f) { $('d_reposDir').value = f; wmDirty = true; } };
 $('d_dataBrowse').onclick = async () => { const f = await api.folder('Pick the Work Manager data folder'); if (f) { $('d_dataDir').value = f; wmDirty = true; } };
-// One Save for everything on this tab: the connection/folders/work items, and the repos list.
 $('dSave').onclick = async () => {
   const r = await api.workManagerConfig.save(wmValues());
   if (!r.ok) { dmsg(r.error, 'err'); return; }

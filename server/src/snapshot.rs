@@ -1,5 +1,3 @@
-//! Read-only queue view for the companion: queue_state.json, rewritten atomically.
-//! The client reads the queue only through this file.
 use crate::config::Config;
 use crate::diagnose::explain;
 use crate::gitops;
@@ -7,7 +5,6 @@ use crate::queue::{CardRow, Queue, REMOVED};
 use crate::scheduler::{get_mode, get_poll_minutes};
 use serde_json::{json, Value};
 
-/// What is already done for a blocked card, read from its branch: commits, changed files, whether it was pushed.
 fn progress(cfg: &Config, r: &CardRow) -> Value {
     let Some(branch) = r.branch.as_deref().filter(|b| !b.is_empty()) else { return Value::Null };
     let git_ok = |p: &str, rf: &str| gitops::ok(p, &["rev-parse", "-q", "--verify", rf]);
@@ -70,7 +67,6 @@ fn build(cfg: &Config) -> anyhow::Result<Value> {
 }
 
 pub fn write_snapshot(cfg: &Config) {
-    // the companion is optional; it must never affect the queue
     if let Ok(v) = build(cfg) {
         let _ = crate::util::atomic_write(&cfg.snapshot_path(), &v.to_string());
     }

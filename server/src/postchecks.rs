@@ -1,5 +1,3 @@
-//! Post-checks, run by code after Claude finishes. Claude's own claims are never trusted.
-//! Order: (1) global safety -> (2) STATUS QUESTION -> (3) branch checks. Only a clean pass reaches the push.
 use crate::claude::Reply;
 use crate::config::{Config, RepoCfg};
 use crate::gitops::{self, Snapshot};
@@ -22,7 +20,6 @@ pub fn find_repo<'a>(cfg: &'a Config, name: &str) -> Option<&'a RepoCfg> {
     cfg.repos.values().find(|r| r.name.to_lowercase() == want)
 }
 
-/// Protected branches are checked in EVERY configured repo; repos other than the reported one must be untouched.
 pub fn global_checks(cfg: &Config, before: &BTreeMap<String, Snapshot>, after: &BTreeMap<String, Snapshot>, chosen: Option<&str>) -> Option<String> {
     for name in cfg.repos.keys() {
         let (b, a) = (before.get(name)?, after.get(name)?);
@@ -79,7 +76,6 @@ pub fn evaluate(cfg: &Config, plan: &Plan, reply: Option<&Reply>, before: &BTree
         None
     };
     if let Some(p) = problem {
-        // an already-existing branch that no longer passes is Skipped with a note, not Failed
         return Verdict { state: if existed { "Skipped" } else { "Failed" }, reason: p, base: Some(base), note: String::new() };
     }
     let mut notes = vec![];

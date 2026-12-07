@@ -1,6 +1,3 @@
-// Playback and beat detection. The dance in app.js/avatar.js follows `sample()`.
-// Audio comes from main's mimi-music:// protocol (the user's own files). It answers with CORS headers so the
-// analyser can read it; if analysis ever returns silence, a steady synthetic beat keeps the dance going.
 export function createMusic({ onChange, getPort = () => 47800 }) {
   const audio = new Audio();
   audio.crossOrigin = 'anonymous';
@@ -8,7 +5,6 @@ export function createMusic({ onChange, getPort = () => 47800 }) {
   audio.volume = 0.7;   // the saved volume arrives from main with the config
 
   let tracks = [], index = -1, failures = 0, vol = 0.7;
-  // YouTube songs play in YouTube's embedded player (a page served by the local companion server), shown in #ytbox.
   let frame = null, ytPlaying = false;
   const isYt = () => !!current()?.videoId;
   const box = () => document.getElementById('ytbox');
@@ -107,7 +103,6 @@ export function createMusic({ onChange, getPort = () => 47800 }) {
     get title() { return current()?.title || ''; },
     get currentId() { return current()?.id; },
 
-    // Call once per frame. energy 0..1 (smoothed loudness), beat 0..1 (jumps to 1 on a kick, then decays).
     sample(dt) {
       clock += dt;
       const decay = Math.exp(-dt * 7);

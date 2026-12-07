@@ -1,5 +1,3 @@
-//! Card sources for the poller: a mock (JSON file) and the real Azure DevOps WIQL source.
-//! Everything fetched from Azure DevOps is untrusted data: reduced to plain text and only ever stored.
 use crate::config::{vstr, Config};
 use anyhow::{anyhow, bail, Result};
 use regex::Regex;
@@ -63,7 +61,6 @@ fn decode_entities(s: &str) -> String {
     out
 }
 
-/// HTML to plain text: block tags become line breaks, `<li>` becomes "- ", entities are decoded.
 pub fn html_to_text(html: &str) -> String {
     if html.is_empty() {
         return String::new();
@@ -83,7 +80,6 @@ pub fn html_to_text(html: &str) -> String {
             rest = &tail[1..];
             continue;
         }
-        // find the closing '>' outside quotes
         let mut q: Option<char> = None;
         let mut end = None;
         for (j, c) in tail.char_indices().skip(1) {
@@ -122,11 +118,9 @@ pub fn html_to_text(html: &str) -> String {
 
 pub trait CardSource {
     fn fetch(&self) -> Result<Vec<Card>>;
-    /// The card's State in Azure DevOps right now; `None` when this source cannot check.
     fn current_state(&self, _number: i64) -> Option<Result<String>> { None }
 }
 
-/// Reads cards from a JSON list. Same shape as Card; env/assigned_at optional.
 pub struct MockSource(pub String);
 
 fn jstr(d: &Value, k: &str) -> String { d.get(k).filter(|v| !v.is_null()).map(vstr).unwrap_or_default() }
@@ -200,7 +194,6 @@ impl AdoSource {
                  AND [System.WorkItemType] IN ({types}) AND [System.State] IN ({states}) ORDER BY [System.ChangedDate] ASC")
     }
 
-    /// Names of linked Pull Requests / Branches; empty when none.
     fn linked(relations: Option<&Value>) -> String {
         let mut found: Vec<&str> = vec![];
         for r in relations.and_then(|r| r.as_array()).into_iter().flatten() {
@@ -235,13 +228,11 @@ impl AdoSource {
         Ok(Card {
             number: jint(f, "System.Id", -1)?,
             revision: jint(f, "System.Rev", 0)?,
-            // Azure DevOps calls them "User Story"; we call them Story
             ty: if wit.trim().eq_ignore_ascii_case("user story") { "Story".into() } else { wit },
             title: jstr(f, "System.Title"),
             description: desc,
             acceptance: html_to_text(&jstr(f, "Microsoft.VSTS.Common.AcceptanceCriteria")),
             environment: env,
-            // Azure DevOps has no "assigned at" field; ChangedDate is the closest proxy.
             assigned_at: Some(jstr(f, "System.ChangedDate")).filter(|s| !s.is_empty()).unwrap_or_else(|| "1970-01-01T00:00:00Z".into()),
             links: Self::linked(relations),
             ado_state: jstr(f, "System.State"),
@@ -266,7 +257,6 @@ impl CardSource for AdoSource {
             .map(|a| a.iter().filter_map(|w| w.get("id").cloned()).collect()).unwrap_or_default();
         let mut cards = vec![];
         for chunk in ids.chunks(200) {
-            // $expand=Relations cannot be combined with a field list; all fields come back, we pick ours.
             let batch = self.http("POST", &format!("{}/_apis/wit/workitemsbatch?api-version={API}", self.cfg.org_url),
                                   Some(json!({"ids": chunk, "$expand": "Relations"})))?;
             for item in batch.get("value").and_then(|v| v.as_array()).into_iter().flatten() {

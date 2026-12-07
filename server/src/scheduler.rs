@@ -1,5 +1,3 @@
-//! Offline switch, manual mode, poller and queue gating: strict one-at-a-time processing, halt on any non-Done card,
-//! crash recovery, and the long-running loop.
 use crate::config::Config;
 use crate::guard::plan_card;
 use crate::queue::{Queue, Upd};
@@ -14,8 +12,6 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-// ------------------------------------------------------------ offline switch
-/// The flag is a file: present means OFF. A missing file means ON, so a deleted flag cannot silently stop the automation.
 pub fn switch_is_on(cfg: &Config) -> bool {
     !cfg.switch_path().exists()
 }
@@ -29,7 +25,6 @@ pub fn set_switch(cfg: &Config, on: bool) -> std::io::Result<()> {
     }
 }
 
-// --------------------------------------------------------------- manual mode
 pub fn get_mode(cfg: &Config) -> String {
     match fs::read_to_string(cfg.mode_path()).map(|s| s.trim().to_lowercase()) {
         Ok(v) if v == "auto" || v == "manual" => v,
@@ -43,7 +38,6 @@ pub fn set_mode(cfg: &Config, mode: &str) -> Result<()> {
     Ok(())
 }
 
-/// data/poll_minutes.txt (set from Mimi's Settings) wins over config queue.poll_interval_minutes.
 pub fn get_poll_minutes(cfg: &Config) -> i64 {
     match fs::read_to_string(cfg.data_dir.join("poll_minutes.txt")).ok().and_then(|s| s.trim().parse::<i64>().ok()) {
         Some(v) if (1..=1440).contains(&v) => v,
@@ -57,7 +51,6 @@ fn sorted_entries(dir: &Path) -> Vec<std::path::PathBuf> {
     v
 }
 
-/// Retry/skip/remove/answer requests from the companion: files named <card number>.<action>.
 pub fn consume_actions(cfg: &Config, queue: &Queue) {
     let d = cfg.data_dir.join("actions");
     if !d.is_dir() {
@@ -92,7 +85,6 @@ pub fn consume_actions(cfg: &Config, queue: &Queue) {
     }
 }
 
-/// Apply approval files from the companion. A file for a card that cannot be approved is just dropped.
 pub fn consume_approvals(cfg: &Config, queue: &Queue) {
     let d = cfg.approve_dir();
     if !d.is_dir() {
@@ -113,8 +105,6 @@ pub fn consume_approvals(cfg: &Config, queue: &Queue) {
     }
 }
 
-// -------------------------------------------------------------------- poller
-/// Fetch the cards and queue them (never starts work). `force` is for your manual 'Poll now'.
 pub fn poll_once(cfg: &Config, queue: &Queue, source: &dyn CardSource, force: bool) -> Value {
     if !force && !switch_is_on(cfg) {
         info!("poll skipped: offline switch is OFF");
@@ -164,7 +154,6 @@ pub fn poll_forever(cfg: &Config, queue: &Queue, source: &dyn CardSource) {
     }
 }
 
-// ------------------------------------------------------------ queue gating
 fn raised_in(cfg: &Config, card: &crate::queue::CardRow) -> String {
     match plan_card(&card.ty, card.number, &card.title, card.environment.as_deref(), &cfg.default_environment_by_type) {
         Ok(p) => p.env.original,
@@ -172,7 +161,6 @@ fn raised_in(cfg: &Config, card: &crate::queue::CardRow) -> String {
     }
 }
 
-/// A card left Running by a crash becomes Failed (and so halts the queue). Never touches a card whose run is genuinely alive.
 pub fn startup_recovery(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter) -> Result<usize> {
     let running = queue.running()?;
     if running.is_empty() {
@@ -200,7 +188,6 @@ pub fn startup_recovery(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter)
     Ok(n)
 }
 
-/// Process queued cards strictly one at a time until the queue is empty, halted or switched off.
 pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dyn Fn(i64) -> Option<Result<String>>) -> Result<Value> {
     if !switch_is_on(cfg) {
         return Ok(json!({"idle": "switch off"}));
@@ -214,7 +201,6 @@ pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dy
     let mut started = false;
     loop {
         if !switch_is_on(cfg) {
-            // the card that was running has finished; now stop
             result.insert("stopped".into(), "switch off".into());
             break;
         }
@@ -230,7 +216,6 @@ pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dy
         }
         consume_approvals(cfg, queue);
         let Some(row) = queue.next_queued(get_mode(cfg) == "manual", &cfg.work_states)? else { break };
-        // last look at Azure DevOps: never start a card that was closed or taken meanwhile
         match check(row.number) {
             Some(Err(e)) => {
                 warn!("could not confirm card {} in Azure DevOps ({e}); not starting it", row.number);
@@ -249,19 +234,16 @@ pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dy
             started = true;
         }
         let Some(state) = crate::worker::process_card(cfg, queue, &row, writer)? else {
-            // lock held elsewhere / card no longer Queued
             result.insert("stopped".into(), "lock busy".into());
             break;
         };
         processed.push(json!([row.number, state]));
         if state != "Done" && !queue.blockers()?.is_empty() && cfg.on_block == "continue" {
-            // the blocked card waits for you (Retry / Skip); the other cards carry on
             blocked.push(row.number.into());
             events::emit(cfg, "blocked", vec![("number", row.number.into()), ("state", state.into())]);
             continue;
         }
         if state != "Done" && !queue.blockers()?.is_empty() {
-            // a card left alone (already has a PR/branch) blocks nothing
             result.insert("halted_at".into(), row.number.into());
             let label = writer.last_label.clone();
             for r in queue.all()? {
@@ -283,7 +265,6 @@ pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dy
     Ok(Value::Object(result))
 }
 
-/// Heartbeat for the companion: is the loop alive, and when does it poll next. Best effort.
 fn write_loop_state(cfg: &Config, next_poll: f64, last_poll: &Value) {
     let v = json!({"pid": std::process::id(), "next_poll": next_poll, "updated": epoch_secs(),
                    "interval_s": get_poll_minutes(cfg) * 60, "last_poll": last_poll});
@@ -295,7 +276,6 @@ fn last_poll_record(res: &Value) -> Value {
            "new": res.get("new").and_then(|v| v.as_i64()).unwrap_or(0), "updated": res.get("updated").and_then(|v| v.as_i64()).unwrap_or(0)})
 }
 
-/// Poll every poll_interval_minutes, drain whenever the switch is ON and the queue is not halted.
 pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer: &mut SummaryWriter, tick_seconds: u64) {
     let mut next_poll = 0.0_f64;
     let mut last_poll = Value::Null;
@@ -304,7 +284,6 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
         cfg = crate::services::refresh(&cfg); // services added/disabled in Mimi's Settings apply on the next tick
         let new_iv = get_poll_minutes(&cfg);
         if new_iv != interval {
-            // changed in Settings: count from the last poll
             interval = new_iv;
             let base = last_poll.get("at").and_then(|a| a.as_f64()).unwrap_or_else(epoch_secs);
             if next_poll != 0.0 {
@@ -320,7 +299,6 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
                 next_poll = epoch_secs() + get_poll_minutes(&cfg) as f64 * 60.0;
             }
         }
-        // your clicks only change bookkeeping, so they apply even when the Work Manager is off
         consume_actions(&cfg, queue);
         consume_approvals(&cfg, queue);
         if switch_is_on(&cfg) {
@@ -331,7 +309,6 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
             }
             let check = |n: i64| source.current_state(n);
             if let Err(e) = drain(&cfg, queue, writer, &check) {
-                // an unexpected error must not kill the loop; try again next tick
                 warn!("run loop error: {e:#}");
             }
         }

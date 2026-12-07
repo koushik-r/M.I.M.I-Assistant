@@ -1,5 +1,4 @@
-// Procedural 3D chibi modelled on the reference picture. No external model files.
-import * as THREE from '../node_modules/three/build/three.module.js';
+import * as THREE from 'three';
 
 const C = {
   skin: 0xfff0e8, hair: 0xfbf1ea, hairShade: 0xf1ded8, hoodie: 0xf4f1f4, trim: 0xe3dce4, strand: 0xcfaaa4, shine: 0xffffff,
@@ -50,12 +49,10 @@ function ball(r, color, parent, pos, scale, outline = true) {
   return m;
 }
 
-// Point on the (slightly squashed) head. az 0 = front, +az = screen right. pol 0 = crown.
 function P(az, pol, r = 1) {
   return V(r * Math.sin(pol) * Math.sin(az) * 1.04, r * Math.cos(pol) * 0.97, r * Math.sin(pol) * Math.cos(az) * 0.98);
 }
 
-// Tapered, flattened strand along a curve: used for bangs, tails, ahoge and ears.
 function lock(points, width, thick, color, parent, { profile, center = V(0, 0, 0), outline = true } = {}) {
   const curve = new THREE.CatmullRomCurve3(points);
   const N = 24, R = 12, pos = [], idx = [];
@@ -140,7 +137,6 @@ function makeFace(head) {
     ctx.clearRect(0, 0, 512, 512);
     const ey = 245, ex = [256 - 100, 256 + 100];
 
-    // blush with the little hatch marks from the reference
     for (const [i, x] of [[0, 128], [1, 384]]) {
       const g = ctx.createRadialGradient(x, 320, 4, x, 320, 52);
       g.addColorStop(0, `rgba(255,128,120,${0.68 * f.blush})`);
@@ -188,7 +184,6 @@ function makeFace(head) {
         line(11); curve(x - 42, top + 7, x, top - 19, x + 42, top + 7);
         line(6); curve(x + s * 40, top + 5, x + s * 49, top + 1, x + s * 54, top - 8);
       }
-      // brows
       if (f.brows !== 'none') {
         line(7, '#b08a80');
         const tilt = f.brows === 'angry' ? 20 : f.brows === 'sad' ? -18 : 0;
@@ -197,7 +192,6 @@ function makeFace(head) {
       }
     }
 
-    // mouth
     let mouth = f.mouth;
     if (f.talk) mouth = f.talk === 1 ? 'o' : 'small';
     const my = 345;
@@ -239,7 +233,6 @@ export function createAvatar() {
   torso.position.y = 0.62;
   body.add(torso);
 
-  // hoodie (heights are relative to the hips)
   const coat = new THREE.LatheGeometry(
     [[0.001, -0.02], [0.5, 0.0], [0.53, 0.1], [0.47, 0.4], [0.37, 0.7], [0.22, 0.86], [0.001, 0.9]].map(([x, y]) => new THREE.Vector2(x, y)), 32);
   mesh(coat, C.hoodie, torso).scale.z = 0.86;
@@ -261,7 +254,6 @@ export function createAvatar() {
   badge.position.set(0.24, 0.4, 0.42);
   badge.rotation.y = 0.5;
 
-  // legs
   const legs = [-1, 1].map((s) => {
     const g = new THREE.Group();
     g.position.set(s * 0.22, 0.62, 0);
@@ -272,7 +264,6 @@ export function createAvatar() {
     return g;
   });
 
-  // arms: two sleeve segments placed by a tiny IK solver
   const UP = V(0, 1, 0), L1 = 0.42, L2 = 0.42;
   const arms = [-1, 1].map((s) => {
     const upper = mesh(new THREE.CylinderGeometry(0.12, 0.15, 1, 18), C.hoodie, torso);
@@ -323,7 +314,6 @@ export function createAvatar() {
   ball(1, C.skin, head, null, [1.04, 0.97, 0.98]);
   const face = makeFace(head);
 
-  // hair shell: crown cap plus back and sides, leaving the face open
   const shell = (r, ps, pl, ts, tl, color) => {
     const m = mesh(new THREE.SphereGeometry(r, 48, 24, ps, pl, ts, tl), color, head);
     m.scale.set(1.04, 0.97, 0.98);
@@ -332,14 +322,12 @@ export function createAvatar() {
   shell(1.07, 0, Math.PI * 2, 0, Math.PI * 0.27, C.hair);
   shell(1.065, Math.PI / 2 + 1.12, Math.PI * 2 - 2.24, Math.PI * 0.2, Math.PI * 0.52, C.hair);
 
-  // bangs: [start azimuth, mid azimuth, end azimuth, end polar, width]
   for (const [a0, a1, a2, end, w] of [
     [-0.15, -0.75, -1.02, 1.82, 0.23], [0.0, -0.45, -0.62, 1.36, 0.22], [0.1, -0.12, -0.27, 1.38, 0.22],
     [0.12, 0.13, 0.04, 1.43, 0.2], [0.22, 0.45, 0.36, 1.34, 0.22], [0.3, 0.75, 0.72, 1.4, 0.23], [0.35, 0.95, 1.08, 1.8, 0.23],
   ]) {
     lock([P(a0, 0.28, 1.04), P((a0 + a1) / 2, 0.68, 1.12), P(a1, 1.02, 1.12), P(a2, end, 1.07)], w, 0.07, C.hair, head);
   }
-  // side locks framing the face
   for (const s of [-1, 1]) {
     lock([P(s * 1.05, 0.7, 1.05), P(s * 1.2, 1.4, 1.12), P(s * 1.02, 2.05, 1.12), P(s * 0.85, 2.5, 1.2)], 0.2, 0.09, C.hair, head);
     lock([P(s * 1.5, 0.8, 1.04), P(s * 1.6, 1.6, 1.14), P(s * 1.75, 2.25, 1.14), P(s * 1.55, 2.65, 1.3)], 0.3, 0.11, C.hairShade, head);
@@ -348,7 +336,6 @@ export function createAvatar() {
     lock([P(a, 0.9, 1.0), P(a, 1.6, 1.09), P(a, 2.25, 1.03)], 0.34, 0.1, C.hairShade, head);
   }
 
-  // drawn strand lines and a broken ring of shine
   const flat = (color) => new THREE.MeshBasicMaterial({ color });
   const stroke = (points, w, material) => {
     const m = lock(points, w, w, C.strand, head, { outline: false, profile: (t) => Math.max(Math.sin(Math.PI * t), 0.05) });
@@ -368,14 +355,12 @@ export function createAvatar() {
   }
   lock([P(-0.05, 0.4, 1.08), P(0.1, 0.95, 1.18), P(-0.04, 1.52, 1.09)], 0.065, 0.03, C.hair, head);
 
-  // ahoge
   const ahoge = new THREE.Group();
   ahoge.position.set(0, 1.0, 0.1);
   head.add(ahoge);
   lock([V(0, 0, 0), V(-0.06, 0.26, 0.02), V(0.12, 0.42, 0.03), V(0.36, 0.32, 0.04)], 0.075, 0.035, C.hair, ahoge,
     { center: V(0.1, 0.1, -2), profile: (t) => 1 - 0.9 * t });
 
-  // floppy white ears
   const ears = [-1, 1].map((s) => {
     const g = new THREE.Group();
     g.position.copy(P(s * 1.38, 0.74, 1.04));
@@ -386,7 +371,6 @@ export function createAvatar() {
     return g;
   });
 
-  // low twin tails with a pink bow (left) and a navy bow (right)
   const tails = [-1, 1].map((s) => {
     const g = new THREE.Group();
     g.position.set(s * 0.82, -0.6, -0.12);
@@ -398,7 +382,6 @@ export function createAvatar() {
     return g;
   });
 
-  // pink cross clip and the thin silver pin
   const clip = new THREE.Group();
   clip.position.copy(P(0.72, 0.78, 1.17));
   clip.lookAt(clip.position.clone().multiplyScalar(2));
@@ -410,7 +393,6 @@ export function createAvatar() {
   ball(0.045, C.white, clip, V(0, 0, 0.04), null, false);
   lock([P(0.28, 0.82, 1.2), P(0.45, 0.88, 1.21), P(0.6, 0.94, 1.19)], 0.022, 0.02, 0xaab4c4, head, { profile: () => 1, outline: false });
 
-  // tear drops
   const tearMat = new THREE.MeshBasicMaterial({ color: 0x74c4f4, transparent: true, opacity: 0.9 });
   const tears = Array.from({ length: 12 }, (_, i) => {
     const t = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), tearMat);
@@ -446,18 +428,8 @@ const LOOK = {
 };
 export const EMOTIONS = Object.keys(LOOK);
 
-export function createAnimator(avatar) {
-  const cur = {};
-  let blinkAt = 2, blinkEnd = 0;
-  const damp = (key, target, rate, dt) => {
-    if (cur[key] === undefined) cur[key] = target;
-    cur[key] += (target - cur[key]) * (1 - Math.exp(-rate * dt));
-    return cur[key];
-  };
-
-  // s: { t, dt, pose, emotion, gesture, gestureT, talking, yaw, gaze:{x,y}, walkSpeed, swing }
-  return function update(s) {
-    const { t, dt, pose, emotion, gesture, gestureT } = s;
+export function poseTargets(s) {
+    const { t, pose, emotion, gesture, gestureT } = s;
     const breathe = Math.sin(t * 2.2);
     const p = {
       y: 0, torsoY: 0.62 + breathe * 0.008, lean: 0, roll: 0, headX: 0, headY: 0, headZ: Math.sin(t * 0.7) * 0.025,
@@ -525,6 +497,35 @@ export function createAnimator(avatar) {
       hands(0.11, 0.72 + c * 0.02, 0.8); p.headX = 0.06 + c * 0.03;
     }
 
+    return p;
+}
+
+export function makeDamper() {
+  const cur = {};
+  const damp = (key, target, rate, dt) => {
+    if (cur[key] === undefined) cur[key] = target;
+    cur[key] += (target - cur[key]) * (1 - Math.exp(-rate * dt));
+    return cur[key];
+  };
+  damp.cur = cur;
+  return damp;
+}
+
+export function makeBlinker() {
+  let blinkAt = 2, blinkEnd = 0;
+  return (t) => {
+    return t < blinkEnd;
+  };
+}
+
+export { LOOK };
+
+export function createAnimator(avatar) {
+  const damp = makeDamper(), cur = damp.cur, blinking = makeBlinker();
+
+  return function update(s) {
+    const { t, dt, pose, emotion, gesture } = s;
+    const p = poseTargets(s);
     const R = 12;
     const a = avatar;
     a.body.position.y = damp('y', p.y, 18, dt);
@@ -553,45 +554,12 @@ export function createAnimator(avatar) {
     }
     a.ahoge.rotation.z = Math.sin(t * 2.6) * 0.1 + tail * 0.5;
 
-    if (t > blinkAt) { blinkEnd = t + 0.13; blinkAt = t + 2 + Math.random() * 3.5; }
     let look = LOOK[emotion] || LOOK.neutral;
     if (emotion === 'neutral' && !gesture && pose !== 'walk' && t % 11 < 5) look = { ...look, eyes: 'happy' };
     a.face.draw({
-      ...look, blink: t < blinkEnd, gx: s.gaze.x, gy: -s.gaze.y,
+      ...look, blink: blinking(t), gx: s.gaze.x, gy: -s.gaze.y,
       talk: gesture === 'eat' ? (Math.floor(t * 8) % 2 ? 2 : 1) : s.talking ? Math.floor(t * 9) % 3 : 0,
     });
     a.updateTears(t, emotion === 'cry');
-  };
-}
-
-export function createStage(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xf3d9d4, 1.5));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.1);
-  sun.position.set(-2, 4, 5);
-  scene.add(sun);
-  const camera = new THREE.PerspectiveCamera(18, 1, 0.1, 100);
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.8, 32),
-    new THREE.MeshBasicMaterial({ color: 0x40303a, transparent: true, opacity: 0.16, depthWrite: false }));
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.y = 0.6;
-  scene.add(shadow);
-  const avatar = createAvatar();
-  scene.add(avatar.root);
-  return {
-    avatar, shadow,
-    resize(w, h) {
-      renderer.setSize(w, h, false);
-      canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-      camera.aspect = w / h;
-      // frame 5.1 world units tall, feet near the bottom edge
-      const dist = 2.55 / Math.tan(THREE.MathUtils.degToRad(9));
-      camera.position.set(0, 2.32 + dist * 0.07, dist);
-      camera.lookAt(0, 2.32, 0);
-      camera.updateProjectionMatrix();
-    },
-    render() { renderer.render(scene, camera); },
   };
 }

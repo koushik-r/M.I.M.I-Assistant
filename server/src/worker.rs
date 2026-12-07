@@ -1,4 +1,3 @@
-//! Runs ONE card end to end. Queue gating (which card is next, halt/resume) lives in scheduler.rs.
 use crate::claude::{build_prompt, build_resume_prompt, parse_reply, run_claude, session_name};
 use crate::config::Config;
 use crate::guard::{plan_card, Plan};
@@ -28,7 +27,6 @@ impl Outcome {
     }
 }
 
-/// The dashboard shows which pipeline step a running card is in; the snapshot is otherwise only written between cards.
 fn refresh(cfg: &Config) {
     snapshot::write_snapshot(cfg);
 }
@@ -43,15 +41,12 @@ fn run_phase(queue: &Queue, id: i64, phase: &str) -> Result<()> {
 }
 
 fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<Outcome> {
-    // your typed answer for a card that was waiting on you: continue its own Claude session instead of starting over
     let session = card.session_id.clone().filter(|s| !s.is_empty());
     let resuming = !card.answer.is_empty() && session.is_some();
-    // 0. a card that already has a Pull Request or branch is somebody's work in progress: never touch it
     if !card.links.is_empty() {
         return Ok(already_handled(format!("Already has a {} linked in Azure DevOps; left alone", card.links)));
     }
 
-    // 1. snapshot every repo before the run; refuse to start on a dirty work tree
     let mut before = BTreeMap::new();
     for (name, r) in &cfg.repos {
         if let Some(err) = gitops::fetch(&r.path) {
@@ -59,7 +54,6 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
         }
         let mut existing = gitops::branches_for_card(&r.path, card.number);
         if resuming {
-            // the card's own branch is expected when its session continues
             let own = format!("origin/{}", plan.branch);
             existing.retain(|b| *b != plan.branch && *b != own);
         }
@@ -74,7 +68,6 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
         before.insert(name.clone(), snap);
     }
 
-    // 2. run Claude headless, with a pre-assigned session id so it can be resumed later
     let (session_id, prompt) = if resuming {
         (session.unwrap(), build_resume_prompt(plan, &card.answer))
     } else {
@@ -97,7 +90,6 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
     queue.set_state(card.id, "Running", Upd { output: Some(&crate::util::tail_chars(&res.text, 8000)), phase: Some("checking"), ..Default::default() })?;
     refresh(cfg); // kept for the dashboard's "what is done" panel
 
-    // 3. parse + post-check
     let reply = parse_reply(&res.text);
     let mut after = BTreeMap::new();
     for (n, r) in &cfg.repos {
@@ -116,7 +108,6 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
         return Ok(Outcome { repo, base: v.base, session_id: Some(res.session_id), ..Outcome::new(v.state, v.reason) });
     }
 
-    // 4. all checks passed: push exactly that one branch (never forced)
     let reply = reply.expect("a Done verdict always has a reply");
     run_phase(queue, card.id, "pushing")?;
     refresh(cfg);
@@ -128,7 +119,6 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
     Ok(Outcome { summary, repo, base: v.base, session_id: Some(res.session_id), ..Outcome::new("Done", "") })
 }
 
-/// Returns the final state, or None if the card was not started (lock held / not Queued).
 pub fn process_card(cfg: &Config, queue: &Queue, card: &CardRow, writer: &mut SummaryWriter) -> Result<Option<String>> {
     let plan = match plan_card(&card.ty, card.number, &card.title, card.environment.as_deref(), &cfg.default_environment_by_type) {
         Ok(p) => p,
@@ -150,7 +140,6 @@ pub fn process_card(cfg: &Config, queue: &Queue, card: &CardRow, writer: &mut Su
     let out = match execute(cfg, queue, card, &plan) {
         Ok(o) => o,
         Err(e) => {
-            // never leave a card Running
             crate::warn!("card {} crashed: {:#}", card.number, e);
             Outcome::new("Failed", format!("internal error: {e}"))
         }

@@ -1,4 +1,3 @@
-//! mimi-work-manager: Mimi's Work Manager: polls Azure DevOps and works the card queue.
 mod azauth;
 mod claude;
 mod companion;
@@ -37,39 +36,26 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// offline switch: on | off | status
     Switch { #[arg(value_parser = ["on", "off", "status"])] action: String },
-    /// queue list|status|resume|skip|retry|approve|unapprove
     Queue {
         #[arg(value_parser = ["list", "status", "resume", "skip", "retry", "approve", "unapprove"])] action: String,
-        /// card number (skip / retry / approve / unapprove)
         number: Option<i64>,
     },
-    /// auto = work every queued card; manual = only cards you approved
     Mode { #[arg(value_parser = ["auto", "manual", "status"], default_value = "status")] value: String },
     Lock,
-    /// preflight checks (read-only)
     Doctor { #[arg(long)] online: bool },
-    /// desktop companion on/off (independent of the offline switch)
     Companion {
         #[arg(value_parser = ["on", "off", "status", "quit", "setup"])] action: String,
         #[arg(long)] name: Option<String>,
         #[arg(long)] hotkey: Option<String>,
     },
-    /// control the companion's music player
     Music { #[arg(value_parser = ["play", "pause", "toggle", "next", "prev", "status"])] action: String },
-    /// start the Work Manager loop and Mimi in the background
     Start,
-    /// stop the Work Manager loop and Mimi (refuses while a card is running)
     Stop,
-    /// preview env/branch resolution for queued cards (read-only)
     Plan,
-    /// process ONE queued card now
     RunCard { number: i64 },
-    /// process the queue (and with --loop, also poll) until stopped
     Run {
         #[arg(long = "loop")] looping: bool,
-        /// JSON file of cards instead of Azure DevOps (testing)
         #[arg(long)] mock: Option<String>,
     },
     Poll {

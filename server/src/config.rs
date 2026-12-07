@@ -1,5 +1,3 @@
-//! Config: config.yaml (optional) overlaid by the per-user settings Mimi writes, then repos from services.json.
-//! Secrets come from environment variables only.
 use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -22,7 +20,6 @@ pub const DEFAULT_ALLOWED_TOOLS: &[&str] = &[
     "Bash(git -C * add*)", "Bash(git -C * commit*)", "Bash(git -C * rev-parse*)",
     "Bash(git -C * checkout -b *)", "Bash(git -C * switch -c *)",
 ];
-// Deny rules win over allow rules. Nothing may push, rewrite history or reach the network.
 pub const DEFAULT_DISALLOWED_TOOLS: &[&str] = &[
     "Bash(git push*)", "Bash(git remote*)", "Bash(git config*)", "Bash(git reset*)",
     "Bash(git branch -D*)", "Bash(git branch -d*)", "Bash(git fetch*)", "Bash(git pull*)",
@@ -56,7 +53,6 @@ pub struct Config {
     pub poll_interval_minutes: i64,
     pub card_timeout_minutes: i64,
     pub start_state: String,
-    pub companion_dir: String,
     pub companion_port: i64,
     pub queue_mode: String,
 }
@@ -88,7 +84,6 @@ impl Config {
         bail!("no Azure DevOps token found ({}): enter it in Mimi's Settings > Work Manager", self.pat_env_var)
     }
 
-    /// Authorization header value for Azure DevOps.
     pub fn auth_header(&self) -> Result<String> {
         use base64::Engine;
         if self.auth == "az" {
@@ -99,7 +94,6 @@ impl Config {
     }
 }
 
-// ------------------------------------------------------------ user settings
 pub fn user_dir() -> PathBuf {
     if let Ok(d) = std::env::var("MIMI_USER_DIR") {
         if !d.is_empty() {
@@ -142,7 +136,6 @@ fn read_user_config() -> Result<Value> {
     Ok(v)
 }
 
-/// Deep merge: values in `over` win; nested objects merge key by key.
 pub fn merge(base: Value, over: &Value) -> Value {
     match (base, over) {
         (Value::Object(mut b), Value::Object(o)) => {
@@ -159,8 +152,6 @@ pub fn merge(base: Value, over: &Value) -> Value {
     }
 }
 
-/// A user-level Windows environment variable read from the registry, so a token saved in Mimi's Settings
-/// reaches an already-running Work Manager.
 #[cfg(windows)]
 pub fn user_env(name: &str) -> Option<String> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
@@ -171,7 +162,6 @@ pub fn user_env(name: &str) -> Option<String> {
 #[cfg(not(windows))]
 pub fn user_env(_name: &str) -> Option<String> { None }
 
-// --------------------------------------------------------------- value access
 fn get<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a Value> {
     let mut cur = v;
     for k in keys {
@@ -237,7 +227,6 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
 
     let pat_name = gs(&raw, &["azure_devops", "pat_env_var"], "ADO_PAT");
     if pat_name.len() > 40 || pat_name.is_empty() || !pat_name.replace('_', "").chars().all(|c| c.is_alphanumeric()) {
-        // never echo the value: it is probably a token pasted into the wrong place
         bail!("azure_devops.pat_env_var must be the NAME of an environment variable (e.g. ADO_PAT), not the token itself. Put the token in with scripts\\set-pat.ps1, not in this file");
     }
     let data_dir = PathBuf::from(gs(&raw, &["paths", "data_dir"], &default_data_dir().to_string_lossy()));
@@ -285,7 +274,6 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         poll_interval_minutes: gint(&raw, &["queue", "poll_interval_minutes"], 300)?,
         card_timeout_minutes: gint(&raw, &["queue", "card_timeout_minutes"], 45)?,
         start_state: gs(&raw, &["companion", "start_state"], "last"),
-        companion_dir: gs(&raw, &["companion", "dir"], ""),
         companion_port: gint(&raw, &["companion", "port"], 47800)?,
         queue_mode: gs(&raw, &["queue", "mode"], "auto").to_lowercase(),
         data_dir,

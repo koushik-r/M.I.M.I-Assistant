@@ -1,4 +1,3 @@
-//! Shared helpers: time, atomic writes, run lock, logging and child-process capture.
 use anyhow::Result;
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
@@ -28,7 +27,6 @@ pub fn head_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-/// Write via a temp file and rename, so a reader never sees a half-written file.
 pub fn atomic_write(path: &Path, data: &str) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
@@ -51,7 +49,6 @@ pub fn replace_with_retry(src: &Path, dst: &Path) -> std::io::Result<()> {
     Err(last.unwrap())
 }
 
-// ---------------------------------------------------------------- pid / lock
 #[cfg(windows)]
 pub fn pid_alive(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -73,7 +70,6 @@ pub fn pid_alive(pid: u32) -> bool {
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
-/// Single-run lock: exclusive creation is atomic, the owner PID is stored so a dead owner is detected.
 pub struct RunLock {
     pub path: PathBuf,
     held: bool,
@@ -122,7 +118,6 @@ impl Drop for RunLock {
     }
 }
 
-// ------------------------------------------------------------------- logging
 struct Logger {
     path: PathBuf,
     console: bool,
@@ -173,7 +168,6 @@ macro_rules! info { ($($a:tt)*) => { $crate::util::log("INFO", &format!($($a)*))
 #[macro_export]
 macro_rules! warn { ($($a:tt)*) => { $crate::util::log("WARNING", &format!($($a)*)) } }
 
-// --------------------------------------------------------- child processes
 #[cfg(windows)]
 pub fn hide_window(cmd: &mut Command) {
     use std::os::windows::process::CommandExt;
@@ -227,7 +221,6 @@ impl Running {
         Ok(Running { child, out, err })
     }
 
-    /// Polls until the process exits, the deadline passes, or `abort` (checked about every 2 s) returns true.
     pub fn wait(&mut self, deadline: Instant, mut abort: impl FnMut() -> bool) -> Waited {
         let mut last_abort = Instant::now();
         loop {
@@ -266,7 +259,6 @@ impl Running {
     }
 }
 
-/// Run to completion with a timeout: (exit code, stdout, stderr). Err on spawn failure or timeout.
 pub fn run_capture(cmd: &mut Command, timeout: Duration) -> Result<(i32, String, String)> {
     let mut r = Running::spawn(cmd, None)?;
     match r.wait(Instant::now() + timeout, || false) {
@@ -281,8 +273,6 @@ pub fn run_capture(cmd: &mut Command, timeout: Duration) -> Result<(i32, String,
     }
 }
 
-/// Compact one-line display of a JSON value for CLI output, e.g. `{'new': 3, 'ok': True}`.
-/// An array nested inside an array prints as a tuple, e.g. the `(card, state)` pairs of a run.
 pub fn show_value(v: &serde_json::Value) -> String {
     show_value_at(v, 0)
 }
@@ -300,7 +290,6 @@ fn show_value_at(v: &serde_json::Value, depth: usize) -> String {
     }
 }
 
-/// Single-quoted display of a string (`'it\'s'`), used where messages quote user-visible values.
 pub fn quoted(s: &str) -> String {
     let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
     let mut o = String::from(q);

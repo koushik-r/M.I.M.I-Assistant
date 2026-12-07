@@ -1,5 +1,3 @@
-//! Microsoft Entra access token for Azure DevOps via the Azure CLI (`az login` once; no PAT).
-//! Held in memory only; never written to disk or logs.
 use anyhow::{anyhow, bail, Result};
 use std::process::Command;
 use std::sync::Mutex;

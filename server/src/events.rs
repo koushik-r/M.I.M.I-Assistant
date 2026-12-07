@@ -1,4 +1,3 @@
-//! Append-only event file (JSON lines) that the read-only companion watches.
 use crate::config::Config;
 use serde_json::{json, Map, Value};
 use std::io::Write;
@@ -12,7 +11,6 @@ pub fn emit(cfg: &Config, kind: &str, data: Vec<(&str, Value)>) {
     }
     let line = serde_json::to_string(&Value::Object(rec)).unwrap_or_default();
     let p = std::path::Path::new(&cfg.companion_watch_file);
-    // the companion is optional; never let it affect the queue
     if let Some(parent) = p.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -29,8 +27,6 @@ fn status_label(state: &str) -> &str {
     }
 }
 
-/// One result line. Carries both the Work Manager's own fields (kind/number/state) and the fields the
-/// Mimi companion reads (status/type/card/environment/branch/summary).
 pub fn emit_result(cfg: &Config, number: i64, ty: &str, state: &str, branch: Option<&str>, summary: &str, environment: &str) {
     emit(cfg, "result", vec![
         ("number", json!(number)),

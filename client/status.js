@@ -11,7 +11,6 @@ let lastSig = '', detailSig = '', compactSig = '';
 const drafts = new Map();           // card number -> answer typed but not sent yet (survives the 3-second refresh)
 const filters = { num: '', type: '', ado: '', title: '', dev: '', branch: '' };
 
-// The steps a running card goes through. `id` matches the Work Manager's phase.
 const PHASES = [
   { id: 'preparing', name: 'Preparing', hint: 'Fetching the repos and checking they are clean' },
   { id: 'claude', name: 'Claude working', hint: 'Reading the card, changing code and committing on the branch. This is the long step' },
@@ -69,7 +68,6 @@ const ADO_TONE = { 'New': 'gray', 'Dev Queue': 'blue', 'Dev Doing': 'amber', 'De
 const adoTone = (s) => ADO_TONE[s] || 'gray';
 const DEV_TONE = { 'd-queued': 'blue', 'd-running': 'solid', 'd-done': 'green', 'd-needs': 'amber', 'd-failed': 'red', 'd-skip': 'gray', 'd-ado': 'gray' };
 
-// Why a card is not being worked on: a PR/branch is linked in Azure DevOps, or a branch with its number exists.
 function linkTag(c) {
   if (c.links) {
     const pr = /Pull Request/.test(c.links), br = /Branch/.test(c.links);
@@ -79,7 +77,6 @@ function linkTag(c) {
   return '';
 }
 
-// One development-status chip per card: what the Work Manager has done / will do with it. [label, class, tooltip]
 function dev(c, s) {
   const tag = linkTag(c);
   if (c.ado_state && c.workable === false && c.state !== 'Done') {
@@ -199,7 +196,6 @@ function renderTable(s, force) {
   lastSig = sig;
   syncFilterOptions(s);
   const rows = s.cards.filter(matches);
-  // Cards that need something from you come first; closed / left-alone / finished ones sink to the bottom.
   const rank = (c) => (c.state === 'Running' ? 0 : blocked(c) && c.workable !== false ? 1
     : c.state === 'Queued' && c.workable !== false && !linkTag(c) ? 2 : c.state === 'Queued' || c.state === 'Skipped' ? 3 : 4);
   rows.sort((x, y) => rank(x) - rank(y));
@@ -250,7 +246,6 @@ function renderTable(s, force) {
   updateMarks();
 }
 
-// Progress of a card that is being worked on: the pipeline steps, a spinner on the current one, and a live timer.
 function pipelineRow(c, s) {
   const tr = el('tr', 'pipeline'), td = el('td'); td.colSpan = 7;
   let idx = PHASES.findIndex((p) => p.id === c.phase);
@@ -506,7 +501,6 @@ function drawMusic(force) {
 
   for (const compact of [false, true]) {
     const p = IDS(compact);
-    // results
     const rbox = $(p + 'mresults'); rbox.replaceChildren();
     const results = compact ? mus.results.slice(0, 4) : mus.results;
     if (!results.length && !compact) rbox.append(el('div', 'empty', 'Search for a song, artist or mix, or press Trending.'));
@@ -520,7 +514,6 @@ function drawMusic(force) {
       if (compact) { const r = el('div', 'mini-track'); r.append(el('span', '', `${t.title}${t.artist ? ' · ' + t.artist : ''}`), play); rbox.append(r); }
       else rbox.append(trackRow({ title: t.title, sub }, [play, add]));
     }
-    // playlist
     const pbox = $(p + 'tracks'); pbox.replaceChildren();
     const tracks = compact ? mus.tracks.slice(0, 4) : mus.tracks;
     if (!tracks.length) pbox.append(el('div', 'empty', 'No songs yet. Search and press ＋ to add some.'));

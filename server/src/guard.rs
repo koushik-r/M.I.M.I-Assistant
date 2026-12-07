@@ -1,12 +1,9 @@
-//! Environment guard and branch naming. Pure functions; no I/O.
-//! Card text never reaches a command, path or branch except as a [a-z0-9-] slug; every base name comes from the tables here.
 use crate::util::quoted;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-/// The card cannot be worked on; the string is the reason recorded for it.
 #[derive(Debug)]
 pub struct Skip(pub String);
 impl std::fmt::Display for Skip {
@@ -48,7 +45,6 @@ pub fn resolve_environment(card_type: &str, raw_env: Option<&str>, defaults: &BT
     let (mut eff, original) = match found {
         Some(e) => (e, raw.to_string()),
         None => {
-            // empty OR unrecognised value -> the type default
             let dflt = defaults.get(card_type).filter(|d| !d.is_empty())
                 .ok_or_else(|| Skip(format!("no usable environment ({}) and no default for type {card_type}", quoted(raw))))?;
             let e = env_alias(&dflt.trim().to_lowercase())
@@ -144,7 +140,6 @@ mod tests {
         assert_eq!(r.effective, "Staging");
         let r = resolve_environment("Bug", Some("Production"), &defaults()).unwrap();
         assert!(r.production_to_uat && r.effective == "UAT");
-        // empty or unrecognised -> the type default; no default -> Skip
         assert_eq!(resolve_environment("Story", None, &defaults()).unwrap().effective, "Dev");
         assert_eq!(resolve_environment("Story", Some("nonsense"), &defaults()).unwrap().effective, "Dev");
         assert!(resolve_environment("Issue", None, &defaults()).is_err());
