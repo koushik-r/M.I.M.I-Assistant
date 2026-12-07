@@ -227,7 +227,7 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
 
     let pat_name = gs(&raw, &["azure_devops", "pat_env_var"], "ADO_PAT");
     if pat_name.len() > 40 || pat_name.is_empty() || !pat_name.replace('_', "").chars().all(|c| c.is_alphanumeric()) {
-        bail!("azure_devops.pat_env_var must be the NAME of an environment variable (e.g. ADO_PAT), not the token itself. Put the token in with scripts\\set-pat.ps1, not in this file");
+        bail!("azure_devops.pat_env_var must be the NAME of an environment variable (e.g. ADO_PAT), not the token itself. Save the token in Mimi's settings, not in this file");
     }
     let data_dir = PathBuf::from(gs(&raw, &["paths", "data_dir"], &default_data_dir().to_string_lossy()));
     let watch = {

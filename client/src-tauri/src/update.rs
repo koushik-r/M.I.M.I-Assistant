@@ -51,13 +51,11 @@ fn download(url: &str, to: &std::path::Path) -> Result<(), String> {
 }
 
 fn sha256(file: &std::path::Path) -> Result<String, String> {
-    let mut c = Command::new("certutil");
-    c.args(["-hashfile"]).arg(file).arg("SHA256");
-    #[cfg(windows)]
-    { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
-    let out = c.output().map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout).to_string();
-    text.lines().map(|l| l.replace(' ', "").to_lowercase()).find(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit())).ok_or_else(|| "Could not hash the download".to_string())
+    use sha2::{Digest, Sha256};
+    let mut f = std::fs::File::open(file).map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    std::io::copy(&mut f, &mut h).map_err(|e| e.to_string())?;
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn tag_ok(tag: &str) -> bool { !tag.is_empty() && tag.len() <= 40 && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'+') }
@@ -92,6 +90,13 @@ pub fn run_installer(exe: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hashes_like_sha256sum() {
+        let f = std::env::temp_dir().join(format!("mimi-hash-{}", std::process::id()));
+        std::fs::write(&f, b"abc").unwrap();
+        assert_eq!(sha256(&f).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let _ = std::fs::remove_file(&f);
+    }
     #[test]
     fn compares_versions() {
         assert!(newer("v1.0.1", "1.0.0") && newer("1.1", "1.0.9") && newer("v2.0.0", "1.9.9"));
