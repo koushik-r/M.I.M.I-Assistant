@@ -1,9 +1,10 @@
-# client
-client/node_modules/
-client/dist/
-# server
-server/target/
-# secrets / local state
+node_modules/
+target/
+release/
+client/web/
+client/src-tauri/gen/
+.env
+.env.*
 config.yaml
 data/
-release/
+*.log
