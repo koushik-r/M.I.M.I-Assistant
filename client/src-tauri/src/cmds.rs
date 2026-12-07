@@ -14,8 +14,8 @@ use tauri_plugin_opener::OpenerExt;
 type C<'a> = State<'a, Arc<Ctx>>;
 
 fn is_main(w: &WebviewWindow) -> bool { w.label() == "main" }
-fn is_status(w: &WebviewWindow) -> bool { matches!(w.label(), "status" | "settings") }   // the Work Manager window and Settings
-fn is_settings(w: &WebviewWindow) -> bool { w.label() == "settings" }
+fn is_status(w: &WebviewWindow) -> bool { w.label() == "status" }   // the Work Manager window
+fn is_settings(w: &WebviewWindow) -> bool { is_status(w) }          // Settings is a layer inside that window, not a window of its own
 const NOPE: &str = "not allowed";
 
 pub fn open_status(ctx: &Arc<Ctx>) {
@@ -28,24 +28,27 @@ pub fn open_status(ctx: &Arc<Ctx>) {
     });
 }
 
+/// Open Settings: a layer inside the Work Manager window, which is opened first if it isn't already.
+/// `tab` is always one of three fixed words (see `tab_ok`), so it is safe to splice into a script.
 pub fn open_settings(ctx: &Arc<Ctx>, tab: Option<&str>) {
-    if let Some(w) = ctx.app.get_webview_window("settings") {
-        if let Some(t) = tab { let _ = ctx.app.emit_to("settings", "tab", t); }
+    let tab = tab.unwrap_or("general").to_string();
+    if let Some(w) = ctx.app.get_webview_window("status") {
+        let _ = ctx.app.emit_to("status", "settings-open", &tab);
         let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus();
         return;
     }
     let ctx = ctx.clone();
-    let tab = tab.map(str::to_string);
-    tauri::async_runtime::spawn(async move {
-        let mut b = WebviewWindowBuilder::new(&ctx.app, "settings", WebviewUrl::App("settings.html".into()))
-            .title("Mimi settings").inner_size(1000.0, 760.0).min_inner_size(760.0, 560.0).center().background_color(ctx.theme_color());
-        if let Some(t) = tab { b = b.initialization_script(format!("history.replaceState(null,'','?tab={t}')")); }   // tab is one of three fixed words
-        let _ = b.build();
+    tauri::async_runtime::spawn(async move {   // windows are built off the main thread (building them in a menu handler can deadlock)
+        let _ = WebviewWindowBuilder::new(&ctx.app, "status", WebviewUrl::App("status.html".into()))
+            .title("Work Manager").inner_size(1360.0, 860.0).min_inner_size(880.0, 600.0).center()
+            .background_color(ctx.theme_color())
+            .initialization_script(format!("history.replaceState(null,'','?settings={tab}')"))   // the page opens straight into Settings
+            .build();
     });
 }
 
 pub fn show_music(ctx: &Arc<Ctx>) {   // the Music service lives in the Work Manager window
-    if let Some(w) = ctx.app.get_webview_window("settings") { let _ = w.close(); }
+    let _ = ctx.app.emit_to("status", "settings-close", ());
     open_status(ctx);
     if ctx.ui_prefs()["view"] != "collage" { ctx.set_pref("service", json!("music")); }
 }
@@ -62,7 +65,7 @@ pub fn settings_open(w: WebviewWindow, ctx: C, tab: Option<String>) {
 
 #[tauri::command]
 pub fn settings_close(w: WebviewWindow, ctx: C) {
-    if is_settings(&w) { let _ = w.close(); ctx.push_status(); }
+    if is_settings(&w) { ctx.push_status(); }   // the layer hides itself; just refresh the dashboard
 }
 
 #[tauri::command]
@@ -83,11 +86,30 @@ pub async fn ask(w: WebviewWindow, ctx: C<'_>, payload: Value) -> Result<Value, 
     Ok(crate::brain::ask(&payload, &name, &url, &env))
 }
 
-#[tauri::command]
-pub fn set_interactive(w: WebviewWindow, on: bool) { if is_main(&w) { let _ = w.set_ignore_cursor_events(!on); } }
+/// Make the overlay click-through (or not). tao's own `set_ignore_cursor_events(false)` also strips
+/// WS_EX_LAYERED, and a transparent WebView2 window that loses it can stop drawing on newer Windows 11
+/// builds (the pet vanished as soon as the cursor touched her). So only the TRANSPARENT bit is flipped
+/// and the window stays layered.
+fn click_through(w: &WebviewWindow, through: bool) {
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT};
+        unsafe {
+            let hw = h.0 as _;
+            let mut ex = GetWindowLongPtrW(hw, GWL_EXSTYLE) | WS_EX_LAYERED as isize;
+            if through { ex |= WS_EX_TRANSPARENT as isize; } else { ex &= !(WS_EX_TRANSPARENT as isize); }
+            SetWindowLongPtrW(hw, GWL_EXSTYLE, ex);
+        }
+        return;
+    }
+    let _ = w.set_ignore_cursor_events(through);
+}
 
 #[tauri::command]
-pub fn focus_overlay(w: WebviewWindow) { if is_main(&w) { let _ = w.set_ignore_cursor_events(false); let _ = w.set_focus(); } }
+pub fn set_interactive(w: WebviewWindow, on: bool) { if is_main(&w) { click_through(&w, !on); } }
+
+#[tauri::command]
+pub fn focus_overlay(w: WebviewWindow) { if is_main(&w) { click_through(&w, false); let _ = w.set_focus(); } }
 
 #[tauri::command]
 pub fn menu(w: WebviewWindow, ctx: C) {

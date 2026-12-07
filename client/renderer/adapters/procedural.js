@@ -6,7 +6,7 @@ export function createProceduralAdapter() {
   const update = createAnimator(avatar);
   return {
     kind: 'procedural', name: 'Mimi', meta: null,
-    root: avatar.root,
+    root: avatar.root, skeletonRoot: avatar.root, bones: avatar.bones,
     bounds: { hitW: FRAME.hitW, hitH: FRAME.height },
     update,
     dispose() { disposeTree(avatar.root); },

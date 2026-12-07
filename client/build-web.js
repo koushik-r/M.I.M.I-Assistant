@@ -18,11 +18,12 @@ fs.writeFileSync(path.join(out, 'index.html'), html);
 for (const f of ['theme.css', 'theme.js']) fs.copyFileSync(path.join(__dirname, f), path.join(out, f));
 fs.copyFileSync(path.join(__dirname, 'renderer/styles.css'), path.join(out, 'styles.css'));
 for (const f of ['bridge.js', 'companions.html', 'companions.js']) fs.copyFileSync(path.join(__dirname, 'web-src', f), path.join(out, f));
-for (const page of ['status', 'settings']) {
+for (const page of ['status']) {
   const h = fs.readFileSync(path.join(__dirname, `${page}.html`), 'utf8')
     .replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
     .replace('<script src="theme.js"></script>', '<script src="theme.js"></script><script src="bridge.js"></script>');
   fs.writeFileSync(path.join(out, `${page}.html`), h);
   fs.copyFileSync(path.join(__dirname, `${page}.js`), path.join(out, `${page}.js`));
 }
+fs.copyFileSync(path.join(__dirname, 'settings.js'), path.join(out, 'settings.js'));   // Settings is a layer inside the status page
 console.log('web/ ready');

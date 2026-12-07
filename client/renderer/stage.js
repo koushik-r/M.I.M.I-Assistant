@@ -16,7 +16,15 @@ export function createStage(canvas) {
   shadow.scale.y = 0.6;
   scene.add(shadow);
 
-  let avatar = null, size = [0, 0];
+  let avatar = null, size = [0, 0], helper = null, showBones = false;
+  const syncHelper = () => {
+    if (helper) { scene.remove(helper); helper.dispose(); helper = null; }
+    if (showBones && avatar?.skeletonRoot) {
+      helper = new THREE.SkeletonHelper(avatar.skeletonRoot);
+      helper.renderOrder = 999;
+      scene.add(helper);
+    }
+  };
   const stage = {
     get avatar() { return avatar; },
     shadow,
@@ -25,7 +33,10 @@ export function createStage(canvas) {
       avatar = next;
       scene.add(next.root);
       if (old) { scene.remove(old.root); old.dispose(); }
+      syncHelper();
     },
+    /** Draw the bone hierarchy over the avatar (debug). Works for Mimi and for VRM models. */
+    showSkeleton(on = !showBones) { showBones = !!on; syncHelper(); return showBones; },
     update(state) { avatar?.update(state); },
     resize(w, h) {
       size = [w, h];

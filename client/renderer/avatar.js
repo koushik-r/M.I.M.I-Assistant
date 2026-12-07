@@ -2,43 +2,73 @@ import * as THREE from 'three';
 
 const C = {
   skin: 0xfff0e8, hair: 0xfbf1ea, hairShade: 0xf1ded8, hoodie: 0xf4f1f4, trim: 0xe3dce4, strand: 0xcfaaa4, shine: 0xffffff,
-  pink: 0xf09aa4, navy: 0x54668f, skirt: 0x8f9cc0, shoe: 0xd9929b, line: 0xa87874, white: 0xffffff,
+  pink: 0xf09aa4, navy: 0x54668f, skirt: 0x8f9cc0, shoe: 0xd9929b, line: 0xa87874, white: 0xffffff, tip: 0xf8cdc0, tipShade: 0xefb2a8,
 };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const mats = new Map();
-function toon(color) {
-  if (!mats.has(color)) {
-    const base = new THREE.Color(color).convertLinearToSRGB();
+/* `tip` (optional) fades a strand into a second colour toward its far end, using the per-vertex
+   `tip` attribute that lock() writes (0 at the root, 1 at the tip). */
+function toon(color, tip) {
+  const key = tip === undefined ? color : `${color}|${tip}`;
+  if (!mats.has(key)) {
     const soft = color === C.skin;
-    const shade = base.clone().multiply(new THREE.Color().setRGB(
-      soft ? 0.99 : 0.95, soft ? 0.925 : 0.855, soft ? 0.915 : 0.865, THREE.LinearSRGBColorSpace));
-    mats.set(color, new THREE.ShaderMaterial({
+    const k = new THREE.Color().setRGB(soft ? 0.99 : 0.95, soft ? 0.925 : 0.855, soft ? 0.915 : 0.865, THREE.LinearSRGBColorSpace);
+    const base = new THREE.Color(color).convertLinearToSRGB();
+    const shade = base.clone().multiply(k);
+    const tipBase = new THREE.Color(tip ?? color).convertLinearToSRGB();
+    const tipShade = tipBase.clone().multiply(k);
+    mats.set(key, new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      uniforms: { base: { value: base }, shade: { value: shade }, edge: { value: soft ? -0.12 : 0.22 } },
-      vertexShader: `varying vec3 n;
-        void main() { n = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 base; uniform vec3 shade; uniform float edge; varying vec3 n;
+      uniforms: {
+        base: { value: base }, shade: { value: shade }, tipBase: { value: tipBase }, tipShade: { value: tipShade },
+        edge: { value: soft ? -0.12 : 0.22 }, tipOn: { value: tip === undefined ? 0 : 1 },
+      },
+      vertexShader: `attribute float tip; varying vec3 n; varying float vTip;
+        void main() { n = normalize(normalMatrix * normal); vTip = tip; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform vec3 base; uniform vec3 shade; uniform vec3 tipBase; uniform vec3 tipShade; uniform float edge; uniform float tipOn;
+        varying vec3 n; varying float vTip;
         void main() {
           vec3 m = normalize(n) * (gl_FrontFacing ? 1.0 : -1.0);
           float lit = smoothstep(0.02, 0.10, dot(m, normalize(vec3(-0.35, 0.55, 0.75))) - edge);
-          vec3 c = mix(shade, base, lit);
+          float f = tipOn * smoothstep(0.45, 1.0, vTip);
+          vec3 c = mix(mix(shade, tipShade, f), mix(base, tipBase, f), lit);
           c = mix(c, vec3(1.0), 0.12 * smoothstep(0.35, 1.0, m.y));
           gl_FragColor = vec4(c, 1.0);
         }`,
     }));
   }
-  return mats.get(color);
+  return mats.get(key);
 }
-const outlineMat = new THREE.MeshBasicMaterial({ color: C.line, side: THREE.BackSide });
-outlineMat.onBeforeCompile = (s) => {
-  s.vertexShader = s.vertexShader.replace('#include <begin_vertex>',
-    '#include <begin_vertex>\ntransformed += normalize(normal) * 0.013;');
-};
+/* Silhouette outline (inverted hull). The hull is grown in view space, so the line is the same
+   width on every part no matter how the mesh is scaled, squashed or bent by the rig. `outline`
+   is true for the default width, a number for a custom width, or false for none. */
+const OUTLINE_W = 0.014;
+const outlines = new Map();
+const LINE_TINT = { [C.navy]: 0x34416b, [C.skirt]: 0x5b6994, [C.pink]: 0xc9626f, [C.shoe]: 0xb86c78 };   // coloured parts get a line in their own hue
+function outlineFor(width, line = C.line) {
+  const key = `${width}|${line}`;
+  if (!outlines.has(key)) {
+    outlines.set(key, new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: { color: { value: new THREE.Color(line).convertLinearToSRGB() }, width: { value: width } },
+      vertexShader: `uniform float width;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec3 n = normalize(normalMatrix * normal);
+          mv.xy += n.xy * width;
+          mv.z -= width * 0.5;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `uniform vec3 color; void main() { gl_FragColor = vec4(color, 1.0); }`,
+    }));
+  }
+  return outlines.get(key);
+}
 
-function mesh(geo, color, parent, outline = true) {
-  const m = new THREE.Mesh(geo, toon(color));
-  if (outline) m.add(new THREE.Mesh(geo, outlineMat));
+function mesh(geo, color, parent, outline = true, tip) {
+  const m = new THREE.Mesh(geo, toon(color, tip));
+  if (outline) m.add(new THREE.Mesh(geo, outlineFor(outline === true ? OUTLINE_W : outline, LINE_TINT[color])));
   parent.add(m);
   return m;
 }
@@ -53,9 +83,9 @@ function P(az, pol, r = 1) {
   return V(r * Math.sin(pol) * Math.sin(az) * 1.04, r * Math.cos(pol) * 0.97, r * Math.sin(pol) * Math.cos(az) * 0.98);
 }
 
-function lock(points, width, thick, color, parent, { profile, center = V(0, 0, 0), outline = true } = {}) {
+function lock(points, width, thick, color, parent, { profile, center = V(0, 0, 0), outline = true, tip } = {}) {
   const curve = new THREE.CatmullRomCurve3(points);
-  const N = 24, R = 12, pos = [], idx = [];
+  const N = 24, R = 12, pos = [], idx = [], along = [];
   const shape = profile || ((t) => Math.sin(Math.PI * (0.18 + 0.82 * t)) ** 0.7);
   for (let i = 0; i <= N; i++) {
     const t = i / N, p = curve.getPoint(t), T = curve.getTangent(t).normalize();
@@ -66,7 +96,7 @@ function lock(points, width, thick, color, parent, { profile, center = V(0, 0, 0
     for (let j = 0; j < R; j++) {
       const a = (j / R) * Math.PI * 2;
       const v = p.clone().addScaledVector(B, Math.cos(a) * width * s).addScaledVector(out, Math.sin(a) * thick * s);
-      pos.push(v.x, v.y, v.z);
+      pos.push(v.x, v.y, v.z); along.push(t);
     }
   }
   for (let i = 0; i < N; i++) {
@@ -77,7 +107,7 @@ function lock(points, width, thick, color, parent, { profile, center = V(0, 0, 0
   }
   for (const [ring, flip] of [[0, true], [N, false]]) {
     const p = curve.getPoint(ring / N), centre = pos.length / 3;
-    pos.push(p.x, p.y, p.z);
+    pos.push(p.x, p.y, p.z); along.push(ring / N);
     for (let j = 0; j < R; j++) {
       const a = ring * R + j, b = ring * R + ((j + 1) % R);
       idx.push(centre, flip ? a : b, flip ? b : a);
@@ -85,9 +115,10 @@ function lock(points, width, thick, color, parent, { profile, center = V(0, 0, 0
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('tip', new THREE.Float32BufferAttribute(along, 1));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return mesh(g, color, parent, outline);
+  return mesh(g, color, parent, outline, tip);
 }
 
 function bow(color, parent, pos) {
@@ -95,11 +126,11 @@ function bow(color, parent, pos) {
   g.position.copy(pos);
   for (const s of [-1, 1]) {
     lock([V(0, 0, 0), V(s * 0.17, 0.07, 0.03), V(s * 0.34, 0.04, 0)], 0.15, 0.06, color, g,
-      { center: V(0, 0, -2), profile: (t) => 0.25 + 0.75 * Math.sin(Math.PI * Math.min(t * 0.85, 1)) });
+      { center: V(0, 0, -2), outline: 0.009, profile: (t) => 0.25 + 0.75 * Math.sin(Math.PI * Math.min(t * 0.85, 1)) });
     lock([V(0, -0.02, 0), V(s * 0.12, -0.2, 0.02), V(s * 0.16, -0.38, 0)], 0.065, 0.025, color, g,
-      { center: V(0, 0, -2), profile: (t) => 0.6 + 0.4 * t });
+      { center: V(0, 0, -2), outline: 0.009, profile: (t) => 0.6 + 0.4 * t });
   }
-  ball(0.07, color, g, V(0, 0, 0.04));
+  ball(0.07, color, g, V(0, 0, 0.04), null, 0.009);
   parent.add(g);
   return g;
 }
@@ -151,7 +182,7 @@ function makeFace(head) {
       const x = ex[i], s = i === 0 ? -1 : 1;
       let eyes = f.eyes;
       if (f.blink && (eyes === 'open' || eyes === 'angry' || eyes === 'half')) eyes = 'sleep';
-      line(13);
+      line(10);
       if (eyes === 'happy') {                       // closed, gently curved lids
         curve(x - 46, ey + 12, x, ey - 30, x + 46, ey + 12);
         line(4, '#c58f8a'); curve(x - 30, ey - 34, x, ey - 50, x + 30, ey - 34); line(7);
@@ -205,6 +236,8 @@ function makeFace(head) {
     if (mouth === 'big') {
       filled(() => { ctx.moveTo(204, my - 12); ctx.quadraticCurveTo(256, my - 2, 308, my - 12); ctx.bezierCurveTo(308, my + 82, 204, my + 82, 204, my - 12); });
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(232, my - 4); ctx.quadraticCurveTo(256, my + 14, 280, my - 4); ctx.fill();
+    } else if (mouth === 'smile') {                   // small open smile with a tongue
+      filled(() => { ctx.moveTo(222, my - 8); ctx.quadraticCurveTo(256, my + 2, 290, my - 8); ctx.bezierCurveTo(288, my + 50, 224, my + 50, 222, my - 8); });
     } else if (mouth === 'wail') {
       filled(() => { ctx.moveTo(220, my + 36); ctx.bezierCurveTo(218, my - 28, 294, my - 28, 292, my + 36); ctx.quadraticCurveTo(256, my + 18, 220, my + 36); });
     } else if (mouth === 'o') {
@@ -226,12 +259,26 @@ function makeFace(head) {
 
 /* ---------- the character ---------- */
 export function createAvatar() {
+  /* Skeleton. A real bone hierarchy with the same humanoid names the VRM path uses:
+       root (feet) > body (yaw / roll / squash / bounce) > hips
+         hips > spine > neck > head > ears / tails / ahoge
+                spine > upperArm > lowerArm > hand
+         hips > upperLeg > lowerLeg > foot
+     Every mesh below hangs off one of these bones, and the animator only ever moves bones. */
   const root = new THREE.Group();      // feet position
   const body = new THREE.Group();      // yaw / lean / squash
-  const torso = new THREE.Group();     // pivot at the hips
   root.add(body);
-  torso.position.y = 0.62;
-  body.add(torso);
+  const bones = {};
+  const bone = (name, parent, x = 0, y = 0, z = 0) => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    parent.add(b);
+    bones[name] = b;
+    return b;
+  };
+  const hips = bone('hips', body, 0, 0.62, 0);
+  const torso = bone('spine', hips);   // pivot at the hips
 
   const coat = new THREE.LatheGeometry(
     [[0.001, -0.02], [0.5, 0.0], [0.53, 0.1], [0.47, 0.4], [0.37, 0.7], [0.22, 0.86], [0.001, 0.9]].map(([x, y]) => new THREE.Vector2(x, y)), 32);
@@ -254,34 +301,41 @@ export function createAvatar() {
   badge.position.set(0.24, 0.4, 0.42);
   badge.rotation.y = 0.5;
 
-  const legs = [-1, 1].map((s) => {
-    const g = new THREE.Group();
-    g.position.set(s * 0.22, 0.62, 0);
-    body.add(g);
-    mesh(new THREE.CapsuleGeometry(0.12, 0.3, 6, 16), C.skin, g).position.y = -0.24;
-    mesh(new THREE.CylinderGeometry(0.135, 0.13, 0.16, 20), C.hoodie, g).position.y = -0.4;
-    ball(0.17, C.shoe, g, V(0, -0.5, 0.06), [1, 0.72, 1.35]);
-    return g;
-  });
+  /* legs: upperLeg (hip) > lowerLeg (knee) > foot (ankle). Index 0 is the character's right (-x). */
+  const legs = [], knees = [], feet = [];
+  for (const s of [-1, 1]) {
+    const n = s > 0 ? 'left' : 'right';
+    const hip = bone(`${n}UpperLeg`, hips, s * 0.22, 0, 0);
+    const knee = bone(`${n}LowerLeg`, hip, 0, -0.26, 0);
+    const foot = bone(`${n}Foot`, knee, 0, -0.24, 0);
+    mesh(new THREE.CapsuleGeometry(0.12, 0.12, 6, 16), C.skin, hip).position.y = -0.14;     // thigh
+    ball(0.12, C.skin, knee);                                                               // knee
+    mesh(new THREE.CapsuleGeometry(0.12, 0.08, 6, 16), C.skin, knee).position.y = -0.12;    // shin
+    mesh(new THREE.CylinderGeometry(0.135, 0.13, 0.16, 20), C.hoodie, knee).position.y = -0.14;
+    ball(0.17, C.shoe, foot, V(0, 0, 0.06), [1, 0.72, 1.35]);
+    legs.push(hip); knees.push(knee); feet.push(foot);
+  }
 
+  /* arms: upperArm (shoulder) > lowerArm (elbow) > hand. The arm is solved with two-bone IK in
+     spine space, then written back as plain bone rotations; the bones stretch when the hand is
+     out of reach (lowerArm / hand slide along their parent's axis, nothing is scaled). */
   const UP = V(0, 1, 0), L1 = 0.42, L2 = 0.42;
   const arms = [-1, 1].map((s) => {
-    const upper = mesh(new THREE.CylinderGeometry(0.12, 0.15, 1, 18), C.hoodie, torso);
-    const fore = mesh(new THREE.CylinderGeometry(0.19, 0.13, 1, 18), C.hoodie, torso);
-    const elbow = ball(0.12, C.hoodie, torso, null, null, false);
-    const cuff = mesh(new THREE.TorusGeometry(0.135, 0.045, 10, 24), C.trim, torso);
-    const hand = new THREE.Group();
-    torso.add(hand);
+    const n = s > 0 ? 'left' : 'right';
+    const shoulder = V(s * 0.34, 0.68, 0);
+    const upperArm = bone(`${n}UpperArm`, torso, shoulder.x, shoulder.y, shoulder.z);
+    const lowerArm = bone(`${n}LowerArm`, upperArm, 0, L1, 0);
+    const hand = bone(`${n}Hand`, lowerArm, 0, L2 + 0.06, 0);
+    const upper = mesh(new THREE.CylinderGeometry(0.12, 0.15, 1, 18), C.hoodie, upperArm);
+    const fore = mesh(new THREE.CylinderGeometry(0.19, 0.13, 1, 18), C.hoodie, lowerArm);
+    const elbow = ball(0.12, C.hoodie, lowerArm, null, null, false);
+    const cuff = mesh(new THREE.TorusGeometry(0.135, 0.045, 10, 24), C.trim, lowerArm);
+    cuff.quaternion.setFromUnitVectors(V(0, 0, 1), UP);
     ball(0.15, C.hoodie, hand, null, [1, 1.08, 0.95]);
-    for (const k of [-1, 0, 1]) ball(0.045, C.skin, hand, V(k * 0.062, 0.135, 0.05), [1, 1.25, 1]);
-    return { s, shoulder: V(s * 0.34, 0.68, 0), upper, fore, elbow, cuff, hand };
+    for (const k of [-1, 0, 1]) ball(0.045, C.skin, hand, V(k * 0.062, 0.135, 0.05), [1, 1.25, 1], 0.009);
+    return { s, shoulder, upperArm, lowerArm, upper, fore, elbow, cuff, hand };
   });
-  function segment(m, a, b) {
-    const d = b.clone().sub(a), len = d.length();
-    m.position.copy(a).addScaledVector(d, 0.5);
-    m.scale.y = len;
-    m.quaternion.setFromUnitVectors(UP, d.normalize());
-  }
+  const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), M = new THREE.Matrix4();
   function solveArm(arm, target) {
     const a = arm.shoulder, d = target.clone().sub(a);
     const dist = Math.max(d.length(), 0.12), dir = d.normalize();
@@ -293,24 +347,32 @@ export function createAvatar() {
     pole.addScaledVector(dir, -pole.dot(dir)).normalize();
     const elbow = a.clone().addScaledVector(dir, x).addScaledVector(pole, h);
     const end = a.clone().addScaledVector(dir, dist);
-    const foreDir = end.clone().sub(elbow).normalize();
-    segment(arm.upper, a, elbow);
-    segment(arm.fore, elbow, end);
-    arm.elbow.position.copy(elbow);
-    arm.cuff.position.copy(end);
-    arm.cuff.quaternion.setFromUnitVectors(V(0, 0, 1), foreDir);
-    arm.hand.position.copy(end).addScaledVector(foreDir, 0.06);
-    arm.hand.quaternion.setFromUnitVectors(UP, foreDir);
+    const upDir = elbow.clone().sub(a), foreDir = end.clone().sub(elbow);
+    const len1 = upDir.length(), len2 = foreDir.length();
+    // Both bones share one roll, taken from the elbow's bend plane. (setFromUnitVectors picks an
+    // arbitrary roll that flips as an arm swings through straight-down, which made the hand pop.)
+    const frame = (y, out) => {
+      const z = pole.clone().negate();
+      z.addScaledVector(y, -z.dot(y));
+      if (z.lengthSq() < 1e-6) z.set(0, 0, 1).addScaledVector(y, -y.z);
+      z.normalize();
+      return out.setFromRotationMatrix(M.makeBasis(new THREE.Vector3().crossVectors(y, z), y, z));
+    };
+    frame(upDir.normalize(), q1);
+    frame(foreDir.normalize(), q2);
+    arm.upperArm.quaternion.copy(q1);
+    arm.lowerArm.quaternion.copy(q1).invert().multiply(q2);      // lowerArm is relative to upperArm
+    arm.lowerArm.position.y = len1;
+    arm.upper.scale.y = len1; arm.upper.position.y = len1 / 2;
+    arm.fore.scale.y = len2; arm.fore.position.y = len2 / 2;
+    arm.cuff.position.y = len2;
+    arm.hand.position.y = len2 + 0.06;
   }
 
   /* head */
-  const neck = new THREE.Group();
-  neck.position.y = 0.8;
-  torso.add(neck);
-  const head = new THREE.Group();
-  head.position.y = 0.92;
+  const neck = bone('neck', torso, 0, 0.8, 0);
+  const head = bone('head', neck, 0, 0.92, 0);
   head.scale.setScalar(1.09);
-  neck.add(head);
   ball(1, C.skin, head, null, [1.04, 0.97, 0.98]);
   const face = makeFace(head);
 
@@ -330,10 +392,10 @@ export function createAvatar() {
   }
   for (const s of [-1, 1]) {
     lock([P(s * 1.05, 0.7, 1.05), P(s * 1.2, 1.4, 1.12), P(s * 1.02, 2.05, 1.12), P(s * 0.85, 2.5, 1.2)], 0.2, 0.09, C.hair, head);
-    lock([P(s * 1.5, 0.8, 1.04), P(s * 1.6, 1.6, 1.14), P(s * 1.75, 2.25, 1.14), P(s * 1.55, 2.65, 1.3)], 0.3, 0.11, C.hairShade, head);
+    lock([P(s * 1.5, 0.8, 1.04), P(s * 1.6, 1.6, 1.14), P(s * 1.75, 2.25, 1.14), P(s * 1.55, 2.65, 1.3)], 0.3, 0.11, C.hairShade, head, { tip: C.tip });
   }
   for (const a of [2.3, 2.75, Math.PI, 3.53, 3.98]) {                                  // back fringe
-    lock([P(a, 0.9, 1.0), P(a, 1.6, 1.09), P(a, 2.25, 1.03)], 0.34, 0.1, C.hairShade, head);
+    lock([P(a, 0.9, 1.0), P(a, 1.6, 1.09), P(a, 2.25, 1.03)], 0.34, 0.1, C.hairShade, head, { tip: C.tip });
   }
 
   const flat = (color) => new THREE.MeshBasicMaterial({ color });
@@ -355,16 +417,13 @@ export function createAvatar() {
   }
   lock([P(-0.05, 0.4, 1.08), P(0.1, 0.95, 1.18), P(-0.04, 1.52, 1.09)], 0.065, 0.03, C.hair, head);
 
-  const ahoge = new THREE.Group();
-  ahoge.position.set(0, 1.0, 0.1);
-  head.add(ahoge);
+  const ahoge = bone('ahoge', head, 0, 1.0, 0.1);
   lock([V(0, 0, 0), V(-0.06, 0.26, 0.02), V(0.12, 0.42, 0.03), V(0.36, 0.32, 0.04)], 0.075, 0.035, C.hair, ahoge,
     { center: V(0.1, 0.1, -2), profile: (t) => 1 - 0.9 * t });
 
   const ears = [-1, 1].map((s) => {
-    const g = new THREE.Group();
+    const g = bone(s > 0 ? 'earLeft' : 'earRight', head);
     g.position.copy(P(s * 1.38, 0.74, 1.04));
-    head.add(g);
     const o = { center: V(0, 0, -3) };
     lock([V(0, 0, 0), V(s * 0.34, 0.1, 0), V(s * 0.6, -0.18, 0.02), V(s * 0.66, -0.52, 0.04)], 0.19, 0.07, C.white, g, o);
     lock([V(s * 0.06, 0.07, 0.04), V(s * 0.24, 0.3, 0.04), V(s * 0.45, 0.36, 0.03)], 0.1, 0.045, C.white, g, o);
@@ -372,12 +431,10 @@ export function createAvatar() {
   });
 
   const tails = [-1, 1].map((s) => {
-    const g = new THREE.Group();
-    g.position.set(s * 0.82, -0.6, -0.12);
-    head.add(g);
+    const g = bone(s > 0 ? 'tailLeft' : 'tailRight', head, s * 0.82, -0.6, -0.12);
     const c = V(-s * 1.5, -0.4, 0);
-    lock([V(-s * 0.1, 0.12, 0), V(s * 0.2, -0.22, 0.06), V(s * 0.3, -0.7, 0.1), V(s * 0.52, -1.08, 0.12)], 0.24, 0.18, C.hair, g, { center: c });
-    lock([V(0, 0, -0.05), V(s * 0.38, -0.3, -0.02), V(s * 0.55, -0.64, 0), V(s * 0.76, -0.7, 0.02)], 0.12, 0.1, C.hairShade, g, { center: c });
+    lock([V(-s * 0.1, 0.12, 0), V(s * 0.2, -0.22, 0.06), V(s * 0.3, -0.7, 0.1), V(s * 0.52, -1.08, 0.12)], 0.24, 0.18, C.hair, g, { center: c, tip: C.tip });
+    lock([V(0, 0, -0.05), V(s * 0.38, -0.3, -0.02), V(s * 0.55, -0.64, 0), V(s * 0.76, -0.7, 0.02)], 0.12, 0.1, C.hairShade, g, { center: c, tip: C.tipShade });
     bow(s < 0 ? C.pink : C.navy, g, V(s * 0.1, -0.1, 0.27));
     return g;
   });
@@ -410,12 +467,12 @@ export function createAvatar() {
     }
   }
 
-  return { root, body, torso, neck, head, legs, arms, solveArm, tails, ears, ahoge, face, updateTears };
+  return { root, body, hips, torso, neck, head, legs, knees, feet, arms, solveArm, tails, ears, ahoge, face, updateTears, bones };
 }
 
 /* ---------- animation ---------- */
 const LOOK = {
-  neutral:   { eyes: 'open', mouth: 'cat', brows: 'none', blush: 0.7 },
+  neutral:   { eyes: 'open', mouth: 'smile', brows: 'none', blush: 0.9 },
   happy:     { eyes: 'happy', mouth: 'big', brows: 'none', blush: 1 },
   love:      { eyes: 'love', mouth: 'big', brows: 'none', blush: 1.3 },
   sad:       { eyes: 'half', mouth: 'frown', brows: 'sad', blush: 0.4 },
@@ -433,7 +490,7 @@ export function poseTargets(s) {
     const breathe = Math.sin(t * 2.2);
     const p = {
       y: 0, torsoY: 0.62 + breathe * 0.008, lean: 0, roll: 0, headX: 0, headY: 0, headZ: Math.sin(t * 0.7) * 0.025,
-      legL: 0, legR: 0, legZ: 0,
+      legL: 0, legR: 0, legZ: 0, kneeL: 0.03, kneeR: 0.03, twist: 0,
       lx: -0.58, ly: 0.08 + breathe * 0.01, lz: 0.16, rx: 0.58, ry: 0.08 + breathe * 0.01, rz: 0.16,
       yaw: s.yaw, squash: 1 + breathe * 0.006, ear: 0, tail: 0,
     };
@@ -442,13 +499,15 @@ export function poseTargets(s) {
     if (pose === 'walk') {
       const w = t * 9 * (s.walkSpeed || 1);
       p.legL = Math.sin(w) * 0.65; p.legR = -p.legL;
+      p.kneeL = 0.06 + Math.max(0, -Math.cos(w)) * 0.7; p.kneeR = 0.06 + Math.max(0, Math.cos(w)) * 0.7;   // knees fold while a leg swings forward
+      p.twist = -Math.sin(w) * 0.09;                           // pelvis follows the forward leg, chest counter-rotates
       p.y = Math.abs(Math.cos(w)) * 0.09;
       p.roll = Math.sin(w) * 0.055; p.lean = 0.09;
-      p.lz = 0.1 - Math.sin(w) * 0.36; p.rz = 0.1 + Math.sin(w) * 0.36;
+      p.lz = 0.1 + Math.sin(w) * 0.36; p.rz = 0.1 - Math.sin(w) * 0.36;   // arms swing against the legs
       p.ly = p.ry = 0.16;
       p.tail = Math.sin(w * 2) * 0.08; p.ear = Math.sin(w * 2) * 0.1;
     } else if (pose === 'sit' || pose === 'sleep') {
-      p.y = -0.43; p.legL = p.legR = -1.5; p.legZ = 0.14;
+      p.y = -0.43; p.legL = p.legR = -1.5; p.legZ = 0.14; p.kneeL = p.kneeR = 0.1;
       hands(0.4, 0.04, 0.42);
       if (pose === 'sleep') {
         const b = Math.sin(t * 1.5);
@@ -457,14 +516,15 @@ export function poseTargets(s) {
       }
     } else if (pose === 'held') {
       p.legL = Math.sin(t * 7) * 0.3; p.legR = -p.legL;
+      p.kneeL = 0.3 + Math.max(0, -Math.cos(t * 7)) * 0.3; p.kneeR = 0.3 + Math.max(0, Math.cos(t * 7)) * 0.3;
       hands(0.82, 0.5 + Math.sin(t * 8) * 0.05, 0.15);
       p.roll = s.swing || 0; p.tail = -(s.swing || 0) * 0.6;
     } else if (pose === 'fall') {
-      p.legL = -0.5; p.legR = 0.3; hands(0.9, 0.95, 0.1); p.tail = 0.55; p.ear = 0.5;
+      p.legL = -0.5; p.legR = 0.3; p.kneeL = 0.5; p.kneeR = 0.2; hands(0.9, 0.95, 0.1); p.tail = 0.55; p.ear = 0.5;
     }
 
     if (emotion === 'cry' && pose !== 'walk' && pose !== 'held') {
-      p.y = -0.36; p.legL = p.legR = -1.45; p.legZ = 0.24;
+      p.y = -0.36; p.legL = p.legR = -1.45; p.legZ = 0.24; p.kneeL = p.kneeR = 0.15;
       const sob = Math.sin(t * 13);
       p.lean = 0.07; p.headX = 0.08 + sob * 0.025; p.squash = 1 + sob * 0.014;
       p.lx = -0.46 - sob * 0.03; p.rx = 0.46 + sob * 0.03; p.ly = p.ry = 1.2 + sob * 0.04; p.lz = p.rz = 1.12;
@@ -472,7 +532,7 @@ export function poseTargets(s) {
     } else if (pose === 'stand') {
       if (emotion === 'happy') { p.y = Math.abs(Math.sin(t * 6)) * 0.07; hands(0.2, 0.72, 0.64); p.headZ = Math.sin(t * 3) * 0.09; }
       if (emotion === 'love') { hands(0.13, 0.74, 0.66); p.headZ = Math.sin(t * 2.4) * 0.13; p.roll = Math.sin(t * 2.4) * 0.05; }
-      if (emotion === 'angry') { hands(0.68, 0.16, -0.1); p.lean = 0.08; p.headX = 0.08; p.legR = Math.max(0, Math.sin(t * 10)) * -0.4; p.roll = Math.sin(t * 28) * 0.012; }
+      if (emotion === 'angry') { hands(0.68, 0.16, -0.1); p.lean = 0.08; p.headX = 0.08; p.legR = Math.max(0, Math.sin(t * 10)) * -0.4; p.kneeR = 0.03 - p.legR * 1.2; p.roll = Math.sin(t * 28) * 0.012; }
       if (emotion === 'sad') { hands(0.42, 0.02, 0.2); p.headX = 0.2; p.lean = 0.07; p.ear = -0.35; }
       if (emotion === 'surprised') { hands(0.7, 0.8, 0.4); p.lean = -0.08; p.ear = 0.4; }
       if (emotion === 'curious') { p.headZ = 0.22; p.rx = 0.3; p.ry = 0.72; p.rz = 0.78; }
@@ -482,7 +542,7 @@ export function poseTargets(s) {
     if (gesture === 'wave') { p.rx = 1.22 + Math.sin(gestureT * 11) * 0.2; p.ry = 1.05; p.rz = 0.85; p.headZ = -0.1; }
     if (gesture === 'nod') p.headX += Math.abs(Math.sin(gestureT * 7)) * 0.24;
     if (gesture === 'shake') p.headY += Math.sin(gestureT * 10) * 0.4;
-    if (gesture === 'jump') { const k = Math.abs(Math.sin(gestureT * 5.5)); p.y = k * 0.38; hands(1.22, 1.12, 0.8); p.squash = 0.95 + k * 0.08; p.tail = k * 0.3; }
+    if (gesture === 'jump') { const k = Math.abs(Math.sin(gestureT * 5.5)); p.y = k * 0.38; hands(1.22, 1.12, 0.8); p.squash = 0.95 + k * 0.08; p.tail = k * 0.3; p.kneeL = p.kneeR = 0.1 + k * 0.5; }
     if (gesture === 'dance') {
       const ph = s.dancePhase !== undefined ? s.dancePhase * 1.4 : gestureT * 7;   // music: tempo follows the song
       const beat = s.beat || 0, amp = s.dancePhase !== undefined ? 0.7 + (s.energy || 0) * 0.6 : 1;
@@ -491,6 +551,7 @@ export function poseTargets(s) {
       p.lx = -0.85; p.rx = 0.85; p.ly = 0.55 + b * 0.5 * amp + beat * 0.25; p.ry = 0.55 - b * 0.5 * amp + beat * 0.25; p.lz = p.rz = 0.3;
       p.headZ = Math.sin(ph) * 0.1; p.tail = Math.sin(ph * 2) * 0.2; p.ear = beat * 0.25;
       if (s.dancePhase !== undefined) p.squash = 0.97 + beat * 0.05;
+      p.kneeL = p.kneeR = 0.12 + Math.abs(b) * 0.22 * amp; p.twist = Math.sin(ph / 2) * 0.1;
     }
     if (gesture === 'eat') {
       const c = Math.sin(gestureT * 14);
@@ -512,19 +573,40 @@ export function makeDamper() {
 }
 
 export function makeBlinker() {
-  let blinkAt = 2, blinkEnd = 0;
+  let next = 2, end = 0;
   return (t) => {
-    return t < blinkEnd;
+    if (t >= next) {                                   // now and then blink twice in a row
+      end = t + 0.13;
+      next = t + (Math.random() < 0.2 ? 0.3 : 2.5 + Math.random() * 3.5);
+    }
+    return t < end;
+  };
+}
+
+/* Critically-ish damped spring for secondary motion. `kick` is an extra acceleration (the body's
+   inertia), sub-stepped so a long frame can't blow it up. */
+export function makeSprings() {
+  const st = {};
+  return (key, target, k, c, dt, kick = 0) => {
+    const s = st[key] || (st[key] = { x: target, v: 0 });
+    const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      s.v += (k * (target - s.x) - c * s.v + kick) * h;
+      s.x += s.v * h;
+    }
+    return s.x;
   };
 }
 
 export { LOOK };
 
 export function createAnimator(avatar) {
-  const damp = makeDamper(), cur = damp.cur, blinking = makeBlinker();
+  const damp = makeDamper(), cur = damp.cur, blinking = makeBlinker(), spring = makeSprings();
+  let prevY = null, prevVy = 0;
 
   return function update(s) {
     const { t, dt, pose, emotion, gesture } = s;
+    if (!(dt > 0)) return;
     const p = poseTargets(s);
     const R = 12;
     const a = avatar;
@@ -533,31 +615,45 @@ export function createAnimator(avatar) {
     a.body.rotation.z = damp('roll', p.roll, R, dt);
     const sq = damp('sq', p.squash, 14, dt);
     a.body.scale.set(2 - sq, sq, 2 - sq);
-    a.torso.position.y = p.torsoY;
+    a.hips.rotation.y = damp('twist', p.twist, 10, dt);
+    a.torso.position.y = p.torsoY - a.hips.position.y;
     a.torso.rotation.x = damp('lean', p.lean, R, dt);
-    a.neck.rotation.x = damp('hx', p.headX - s.gaze.y * 0.1, R, dt);
-    a.neck.rotation.y = damp('hy', p.headY + s.gaze.x * 0.32, R, dt);
-    a.neck.rotation.z = damp('hz', p.headZ, 7, dt);
-    a.legs[0].rotation.x = damp('legL', p.legL, 20, dt);
-    a.legs[1].rotation.x = damp('legR', p.legR, 20, dt);
+    a.torso.rotation.y = -cur.twist * 1.4;                     // chest ends up counter-rotated against the pelvis
+    const hx = damp('hx', p.headX - s.gaze.y * 0.1, R, dt), hy = damp('hy', p.headY + s.gaze.x * 0.32, R, dt), hz = damp('hz', p.headZ, 7, dt);
+    a.neck.rotation.set(hx * 0.55, hy * 0.55, hz * 0.55);      // the turn is shared by neck and head, so it curves instead of hinging
+    a.head.rotation.set(hx * 0.45, hy * 0.45, hz * 0.45);
+    const legL = damp('legL', p.legL, 20, dt), legR = damp('legR', p.legR, 20, dt);
+    const kneeL = damp('kneeL', p.kneeL, 20, dt), kneeR = damp('kneeR', p.kneeR, 20, dt);
+    a.legs[0].rotation.x = legL;
+    a.legs[1].rotation.x = legR;
     a.legs[0].rotation.y = -damp('legZ', p.legZ, R, dt);
     a.legs[1].rotation.y = cur.legZ;
+    a.knees[0].rotation.x = kneeL; a.knees[1].rotation.x = kneeR;
+    a.feet[0].rotation.x = -(legL + kneeL) * 0.4;              // shoes stay closer to flat than the shin
+    a.feet[1].rotation.x = -(legR + kneeR) * 0.4;
     for (const [i, k] of [[0, 'l'], [1, 'r']]) {
       a.solveArm(a.arms[i], V(damp(k + 'x', p[k + 'x'], R, dt), damp(k + 'y', p[k + 'y'], R, dt), damp(k + 'z', p[k + 'z'], R, dt)));
     }
+
+    // secondary motion: ears, tails and ahoge lag behind the body's vertical acceleration
+    const vy = prevY === null ? 0 : (cur.y - prevY) / dt;
+    const acc = prevY === null ? 0 : Math.max(-80, Math.min(80, (vy - prevVy) / dt));
+    prevY = cur.y; prevVy = vy;
     const tail = damp('tail', p.tail, 7, dt);
     const ear = damp('ear', p.ear, 7, dt);
     for (const [i, sign] of [[0, -1], [1, 1]]) {
-      a.tails[i].rotation.z = sign * (tail + Math.sin(t * 1.8 + i) * 0.03);
+      const tl = spring('tail' + i, tail + Math.sin(t * 1.8 + i) * 0.03, 70, 9, dt, -acc * 1.2);
+      const er = spring('ear' + i, ear + Math.sin(t * 2.1) * 0.04, 90, 11, dt, -acc * 0.8);
+      a.tails[i].rotation.z = sign * Math.max(-0.7, Math.min(0.7, tl));
       a.tails[i].rotation.x = Math.sin(t * 1.4 + i * 2) * 0.03;
-      a.ears[i].rotation.z = sign * (ear + Math.sin(t * 2.1) * 0.04);
+      a.ears[i].rotation.z = sign * Math.max(-0.7, Math.min(0.7, er));
     }
-    a.ahoge.rotation.z = Math.sin(t * 2.6) * 0.1 + tail * 0.5;
+    a.ahoge.rotation.z = spring('ahoge', Math.sin(t * 2.6) * 0.1 + tail * 0.5, 45, 4, dt, -acc * 1.5);
 
     let look = LOOK[emotion] || LOOK.neutral;
-    if (emotion === 'neutral' && !gesture && pose !== 'walk' && t % 11 < 5) look = { ...look, eyes: 'happy' };
+    if (emotion === 'neutral' && !gesture && pose !== 'walk' && t % 8 < 5) look = { ...look, eyes: 'happy' };   // idle: mostly the happy ^ ^ eyes, like the reference
     a.face.draw({
-      ...look, blink: blinking(t), gx: s.gaze.x, gy: -s.gaze.y,
+      ...look, blink: blinking(t), gx: damp('fgx', s.gaze.x, 14, dt), gy: -damp('fgy', s.gaze.y, 14, dt),
       talk: gesture === 'eat' ? (Math.floor(t * 8) % 2 ? 2 : 1) : s.talking ? Math.floor(t * 9) % 3 : 0,
     });
     a.updateTears(t, emotion === 'cry');

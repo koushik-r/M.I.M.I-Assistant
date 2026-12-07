@@ -31,12 +31,11 @@ impl Ctx {
     pub fn send(&self, channel: &str, payload: Value) {
         if self.ready.load(Ordering::Relaxed) { let _ = self.app.emit_to("main", channel, payload); }
     }
-    pub fn push_settings(&self) { let _ = self.app.emit_to("settings", "changed", ()); }
+    pub fn push_settings(&self) { let _ = self.app.emit_to("status", "changed", ()); }
     pub fn push_status(&self) { let _ = self.app.emit_to("status", "refresh", ()); }
     pub fn push_ui(&self) {
         let p = self.ui_prefs();
         let _ = self.app.emit_to("status", "ui", p.clone());
-        let _ = self.app.emit_to("settings", "ui", p);
     }
 
     pub fn ui_prefs(&self) -> Value {
@@ -54,7 +53,7 @@ impl Ctx {
     }
     pub fn paint_windows(&self) {
         let c = self.theme_color();
-        for label in ["status", "settings"] { if let Some(w) = self.app.get_webview_window(label) { let _ = w.set_background_color(Some(c)); } }
+        for label in ["status"] { if let Some(w) = self.app.get_webview_window(label) { let _ = w.set_background_color(Some(c)); } }
     }
 
     pub fn prefs(&self) -> Value {

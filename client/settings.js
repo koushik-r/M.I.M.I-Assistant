@@ -23,9 +23,24 @@ function tab(name) {
   }
 }
 for (const t of TABS) $('tab' + t[0].toUpperCase() + t.slice(1)).onclick = () => tab(t);
-api.onTab((t) => TABS.includes(t) && tab(t));
-const startTab = new URLSearchParams(location.search).get('tab');
-if (TABS.includes(startTab)) tab(startTab);
+/* Settings is a layer inside the Work Manager window (it used to be its own window). */
+const layer = $('settingsLayer');
+function show(name) {
+  formFilled = false;                                   // refill the form from saved values on every open
+  layer.hidden = false;
+  tab(TABS.includes(name) ? name : 'general');
+  layer.scrollTop = 0;
+  load();
+}
+function hide() {
+  if (layer.hidden) return;
+  layer.hidden = true;
+  api.close();                                          // tells the dashboard to refresh
+}
+api.onOpen(show);
+api.onClose(hide);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !layer.hidden) hide(); });
+const startTab = new URLSearchParams(location.search).get('settings');   // set when Mimi opens the window straight into Settings
 
 /* ---------- General ---------- */
 function fillGeneral() {
@@ -313,14 +328,14 @@ function drawLook() {
   }
   if (document.activeElement !== $('defView')) $('defView').value = look.view;
   if (document.activeElement !== $('defService')) $('defService').value = look.service;
-  for (const b of $('posSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === look.position);
+  for (const b of $('sPosSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === look.position);
   if (document.activeElement !== $('wRange')) $('wRange').value = look.workWidth;
   $('wLabel').textContent = look.workWidth + '%';
 }
 function setLook(key, value) { look[key] = value; if (key === 'theme') window.applyTheme(value); drawLook(); window.uiPrefs.set(key, value); }
 $('defView').onchange = () => setLook('view', $('defView').value);
 $('defService').onchange = () => setLook('service', $('defService').value);
-for (const b of $('posSeg').querySelectorAll('button')) b.onclick = () => setLook('position', b.dataset.v);
+for (const b of $('sPosSeg').querySelectorAll('button')) b.onclick = () => setLook('position', b.dataset.v);
 $('wRange').oninput = () => { look.workWidth = Number($('wRange').value); $('wLabel').textContent = look.workWidth + '%'; };
 $('wRange').onchange = () => setLook('workWidth', Number($('wRange').value));
 window.uiPrefs.get().then((p) => { if (p) { look = { ...look, ...p }; drawLook(); } });
@@ -334,21 +349,22 @@ $('ytSave').onclick = async () => {
   const m = $('ymsg'); m.className = 'msg ' + (r.ok ? 'ok' : 'err'); m.textContent = r.ok ? ($('ytKey').value.trim() ? 'Key saved.' : 'Key removed.') : r.error;
   await load();
 };
-$('openMusic').onclick = () => { window.uiPrefs.set('service', 'music'); if (look.view === 'collage') window.uiPrefs.set('view', 'focus'); api.close(); };
-$('back').onclick = () => api.close();
-$('vol').oninput = () => api.pref('volume', Number($('vol').value));
+$('openMusic').onclick = () => { window.uiPrefs.set('service', 'music'); if (look.view === 'collage') window.uiPrefs.set('view', 'focus'); hide(); };
+$('back').onclick = hide;
+$('sVol').oninput = () => api.pref('volume', Number($('sVol').value));
 function renderMusic() {
-  if (document.activeElement !== $('vol')) $('vol').value = data.prefs.volume;
+  if (document.activeElement !== $('sVol')) $('sVol').value = data.prefs.volume;
   if (document.activeElement !== $('ytKey')) $('ytKey').value = data.config.youtubeApiKey || '';
 }
 
 /* ---------- loading ---------- */
 async function load() {
+  if (layer.hidden) return;
   try { data = await api.get(); } catch { return; }
   if (!data) return;
   if (!formFilled) fillGeneral();
   renderPrefs(); renderUpdate(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderMusic();
 }
 api.onChange(load);
-load();
-setInterval(load, 4000);   // Work Manager state lives in files; music and prefs also push changes
+setInterval(load, 4000);   // Work Manager state lives in files; music and prefs also push changes (load() does nothing while the layer is closed)
+if (startTab !== null) show(startTab);

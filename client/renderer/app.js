@@ -7,6 +7,8 @@ const $ = (id) => document.getElementById(id);
 const stageEl = $('pet'), bubble = $('bubble'), chat = $('chat'), panel = $('panel'), fx = $('fx');
 const stage = createStage($('canvas'));
 stage.setAvatar(createProceduralAdapter());
+window.mimiSkeleton = (on) => stage.showSkeleton(on);          // devtools: mimiSkeleton() toggles the bone overlay
+if (new URLSearchParams(location.search).has('skeleton')) stage.showSkeleton(true);
 
 /* ---------- music player: her dance follows the beat ---------- */
 const player = $('player');
@@ -209,10 +211,12 @@ function stepToy(dt) {
 
 /* ---------- little effects ---------- */
 let fxAt = 0;
-function particle(char, cls) {
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+function particle(char, cls, color) {
   const el = document.createElement('div');
   el.className = 'particle ' + cls;
   el.textContent = char;
+  if (color) el.style.color = color;
   const low = mode === 'sleep' ? 0.62 : 0.74;
   el.style.left = pet.x + (Math.random() * 0.3 + 0.12) * W * (cls === 'z' ? 1 : Math.random() < 0.5 ? -1.4 : 1) + 'px';
   el.style.top = pet.y - H * low + 'px';
@@ -408,7 +412,7 @@ function frame(ts) {
     if (mode === 'sleep') { particle('Z', 'z'); fxAt = now + 1.1; }
     else if (dancing) { particle(Math.random() < 0.5 ? '♪' : '♫', 'spark'); fxAt = now + 0.5 - m.energy * 0.25; }
     else if (emotion === 'love') { particle('♥', 'heart'); fxAt = now + 0.4; }
-    else if (emotion === 'happy') { particle(Math.random() < 0.5 ? '✦' : '✧', 'spark'); fxAt = now + 0.45; }
+    else if (emotion === 'happy') { particle(pick(['✦', '✧', '★', '❀']), 'spark', pick(['#f2b36b', '#f6a5b0', '#ffd98a', '#b9c6ec'])); fxAt = now + 0.45; }   // pastel stars, sparkles and petals
     else if (emotion === 'angry') { particle('💢', 'anger'); fxAt = now + 0.9; }
   }
 
@@ -449,7 +453,10 @@ api.on('config', (c) => {
   resize(cfg.size || 1);
   $('text').placeholder = `Talk to ${cfg.name}…`;
 });
-api.on('cursor', (c) => { cursor.x = c.x; cursor.y = c.y; idleSeconds = c.idle; });
+api.on('cursor', (c) => {            // the shell reports physical pixels; the page lays out in CSS pixels
+  const k = window.devicePixelRatio || 1;
+  cursor.x = c.x / k; cursor.y = c.y / k; idleSeconds = c.idle;
+});
 api.on('alert', receive);
 
 /* ---------- worn companion: the built-in Mimi, or an imported VRM model (loaded only when one is chosen) ---------- */

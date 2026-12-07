@@ -93,7 +93,7 @@ export async function createVrmAdapter(source, options = {}) {
 
   const adapter = {
     kind: 'vrm', name: metaOf(vrm).name || 'Companion', meta: metaOf(vrm),
-    root, vrm,
+    root, vrm, skeletonRoot: vrm.scene,
     bounds: { hitW: FRAME.hitW, hitH: FRAME.height },
     update(s) {
       const { t, dt, emotion, gesture } = s;
@@ -123,7 +123,7 @@ export async function createVrmAdapter(source, options = {}) {
       if (x) {
         const want = emap[emotion] || emap.neutral;
         for (const n of PRESETS) if (has(n)) x.setValue(n, damp('x_' + n, want[n] || 0, 10, dt));
-        const blink = blinking(t) ? 1 : 0;
+        const blink = damp('x_blinkpulse', blinking(t) ? 1 : 0, 45, dt);   // eyelids close and open instead of snapping
         if (has('blink')) x.setValue('blink', Math.max(damp('x_blink', want.blink || 0, 10, dt), blink));
         const talk = gesture === 'eat' ? (Math.floor(t * 8) % 2 ? 'oh' : null) : s.talking ? VISEMES[Math.floor(t * 9) % 3] : null;
         for (const n of [...VISEMES, 'oh']) if (has(n)) x.setValue(n, damp('x_' + n, n === talk ? 0.6 : 0, 25, dt));
