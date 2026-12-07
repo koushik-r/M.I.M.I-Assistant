@@ -8,6 +8,7 @@ mod events;
 mod gitops;
 mod guard;
 mod postchecks;
+mod pullrequest;
 mod queue;
 mod store;
 mod scheduler;

@@ -55,6 +55,7 @@ pub struct Config {
     pub start_state: String,
     pub companion_port: i64,
     pub queue_mode: String,
+    pub open_pr: bool, // open an Azure Repos pull request after a card is pushed (off by default)
 }
 
 impl Config {
@@ -276,6 +277,7 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         start_state: gs(&raw, &["companion", "start_state"], "last"),
         companion_port: gint(&raw, &["companion", "port"], 47800)?,
         queue_mode: gs(&raw, &["queue", "mode"], "auto").to_lowercase(),
+        open_pr: get(&raw, &["queue", "open_pr"]).and_then(|v| v.as_bool()).unwrap_or(false),
         data_dir,
     };
     if !matches!(cfg.queue_mode.as_str(), "auto" | "manual") {

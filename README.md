@@ -49,11 +49,14 @@ Mimi checks GitHub for a newer release 30 seconds after start and then once a da
 
 She sleeps after 3 minutes without input and cries if ignored for 12 minutes while you work. Text and music only: no microphone or voice.
 
-### Settings
-Tray, **Work Manager…**, then ⚙. Three tabs:
-- **General**: name, hotkey, port, start state, backend, events file, themes (Graphite & Teal, Arctic Light, Forest, Midnight Plum), default view (focus or collage), size and movement, and **Delete app data** (settings, playlist, companions and saved token, optionally the Work Manager queue and logs; asks first, then closes Mimi). Port and events file need a restart.
-- **Work Manager**: start/stop, Azure DevOps connection (token or `az login`), folders, repos, work items, poll interval.
+### Settings and the Guide
+Tray, **Work Manager…**, then ⚙. Settings opens as a page inside the Work Manager window (Esc or × closes it). Four tabs:
+- **General**: themes (Graphite & Teal, Arctic Light, Forest, Midnight Plum), default view (focus or collage), collage layout, **Updates** and **Delete app data** (settings, playlist, companions and saved token, optionally the Work Manager queue and logs; asks first, then closes Mimi).
+- **Work Manager**: start/stop, Azure DevOps connection (token or `az login`), folders, repos, work items, **open a pull request when a card is done**, poll interval.
 - **Music**: YouTube API key, volume.
+- **Companion**: her name, hotkey, start state, size and movement; her chat brain (a custom endpoint, or a **local model** through Ollama or LM Studio); events file and port (these two need a restart).
+
+The 📖 button next to ⚙ opens the **Guide**: step-by-step setup for Azure Boards, how cards get worked, pull requests, music and her chat brain, plus troubleshooting.
 
 ### Your own companion (VRM)
 Tray, **Companions…**, drop a `.vrm` file (VRM 0.x or 1.0), then **Use**. Files are checked in Rust before they are stored: at most 80 MB, valid glTF binary with VRM data, no outside files, up to 400,000 triangles, textures up to 4096x4096. **Size** and **Height** sliders fix a model that is too big or floats. Poses and moods use the same targets as Mimi; emotions use the model's VRM expression presets. If a model fails to load she falls back to the built-in Mimi.
@@ -72,7 +75,9 @@ Invoke-RestMethod http://127.0.0.1:47800/notify -Method Post -ContentType 'appli
 Statuses: Done, Needs your input, Failed, Skipped, Queued, Running. The Work Manager also appends one JSON object per line to `events.jsonl` with the same fields. Alerts that arrive while she is off are replayed when you turn her on.
 
 ### Connecting your own assistant
-She sends `POST backendUrl` with `{ "message": "hi", "image": null, "history": [{ "role": "user", "content": "..." }] }` and expects `{ "response": "...", "emotion": "happy", "gesture": "wave", "typing": true }`. Emotions: neutral, happy, love, sad, cry, angry, surprised, curious, sleepy. Gestures: wave, nod, shake, jump, dance. Plain text with tags such as `[happy] [wave] Hi!` also works. With no backend she gives a few built-in offline replies.
+**Local model (no API key).** In Settings, Companion set the type to *Local model*, enter the model name and leave the URL empty for Ollama's `http://127.0.0.1:11434/v1/chat/completions` (LM Studio: `http://localhost:1234/v1/chat/completions`). It speaks the OpenAI chat format, only loopback addresses are accepted, and her emotions and gestures come back as `[tags]` in the reply.
+
+**Custom endpoint.** She sends `POST backendUrl` with `{ "message": "hi", "image": null, "history": [{ "role": "user", "content": "..." }] }` and expects `{ "response": "...", "emotion": "happy", "gesture": "wave", "typing": true }`. Emotions: neutral, happy, love, sad, cry, angry, surprised, curious, sleepy. Gestures: wave, nod, shake, jump, dance. Plain text with tags such as `[happy] [wave] Hi!` also works. With no backend she gives a few built-in offline replies.
 
 ## Work Manager (server)
 
@@ -82,7 +87,9 @@ Commands: `run [--loop]`, `poll`, `run-card N`, `queue list|status|resume|skip|r
 
 Safety rules, enforced in code: Claude may only commit locally; it cannot push, fetch, change config or reach the network. After each run the code verifies that no protected branch (develop, staging, uat, master) moved, no other repo changed, and the new branch descends from the right base before pushing exactly that branch.
 
-Code map (`server/src`): `main.rs` (CLI), `config.rs` `services.rs` `azauth.rs` (settings), `queue.rs` `store.rs` `scheduler.rs` (queue and loop), `worker.rs` `claude.rs` `guard.rs` `gitops.rs` `postchecks.rs` (working a card), `sources.rs` (Azure DevOps), `snapshot.rs` `events.rs` `summary.rs` `diagnose.rs` (reporting to the app), `companion.rs` `doctor.rs`, `util.rs`.
+Optional, off by default (`queue.open_pr`, or Settings, Work Manager): after that push the Work Manager opens an Azure Repos pull request from the new branch into its base branch and links the card. It needs Code (Read & write), never merges or sets auto-complete, and a failure is only noted in the card's summary.
+
+Code map (`server/src`): `main.rs` (CLI), `config.rs` `services.rs` `azauth.rs` (settings), `queue.rs` `store.rs` `scheduler.rs` (queue and loop), `worker.rs` `claude.rs` `guard.rs` `gitops.rs` `postchecks.rs` `pullrequest.rs` (working a card), `sources.rs` (Azure DevOps), `snapshot.rs` `events.rs` `summary.rs` `diagnose.rs` (reporting to the app), `companion.rs` `doctor.rs`, `util.rs`.
 
 ## Build from source
 

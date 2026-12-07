@@ -115,7 +115,18 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
     if let Err(e) = gitops::push_branch(&path, &plan.branch) {
         return Ok(Outcome { repo, base: v.base, session_id: Some(res.session_id), ..Outcome::new("Failed", format!("push failed: {e}")) });
     }
-    let summary = reply.summary + &if v.note.is_empty() { String::new() } else { format!(" [{}]", v.note) };
+    let mut summary = reply.summary + &if v.note.is_empty() { String::new() } else { format!(" [{}]", v.note) };
+    if cfg.open_pr {
+        // The branch is pushed and verified. A pull request that cannot be opened is reported, but never fails the card.
+        let note = match v.base.as_deref() {
+            Some(base) => match crate::pullrequest::open(cfg, &path, &plan.branch, base, card.number, &card.title, &summary) {
+                Ok(n) => n,
+                Err(e) => format!("pull request not opened: {}", gitops::scrub(&e.to_string())),
+            },
+            None => "pull request not opened: base branch unknown".to_string(),
+        };
+        summary += &format!(" [{note}]");
+    }
     Ok(Outcome { summary, repo, base: v.base, session_id: Some(res.session_id), ..Outcome::new("Done", "") })
 }
 
