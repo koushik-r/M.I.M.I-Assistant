@@ -5,6 +5,9 @@ $out = Join-Path $root 'release'
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $out | Out-Null
 
+if (-not $env:MIMI_SIGN_COMMAND -and $env:MIMI_TS_ACCOUNT) {   # Azure Trusted Signing configured: sign through scripts\sign.ps1
+  $env:MIMI_SIGN_COMMAND = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'sign.ps1') + '" "%1"'
+}
 & (Join-Path $root 'server\build-release.ps1')
 if ($LASTEXITCODE) { throw 'Server build failed' }
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:USERPROFILE 'mimi-tauri-target' }
