@@ -99,64 +99,64 @@ mod userenv {
 }
 
 pub struct Wm {
-    pub dir: PathBuf,              // the Work Manager's data folder (next to the events file)
+    dir: Mutex<PathBuf>,           // the Work Manager's data folder; follows the Data folder setting
     pat: Mutex<Option<bool>>,
 }
 
 impl Wm {
-    pub fn new(events_file: &str) -> Wm {
-        Wm { dir: Path::new(events_file).parent().map(Path::to_path_buf).unwrap_or_default(), pat: Mutex::new(None) }
-    }
-    fn flag(&self) -> PathBuf { self.dir.join("offline.flag") }
+    pub fn new(data_dir: PathBuf) -> Wm { Wm { dir: Mutex::new(data_dir), pat: Mutex::new(None) } }
+    pub fn dir(&self) -> PathBuf { self.dir.lock().unwrap().clone() }
+    pub fn set_dir(&self, d: PathBuf) { *self.dir.lock().unwrap() = d; }
+    fn flag(&self) -> PathBuf { self.dir().join("offline.flag") }
 
     pub fn state(&self) -> Value {
-        let next = read_json(&self.dir.join("loop_state.json")).and_then(|j| j["next_poll"].as_f64()).map(|n| n * 1000.0);
-        json!({ "running": alive(read_pid(&self.dir.join("loop.pid"))), "on": !self.flag().exists(),
-            "working": alive(read_pid(&self.dir.join("claude.lock"))), "nextPoll": next })
+        let next = read_json(&self.dir().join("loop_state.json")).and_then(|j| j["next_poll"].as_f64()).map(|n| n * 1000.0);
+        json!({ "running": alive(read_pid(&self.dir().join("loop.pid"))), "on": !self.flag().exists(),
+            "working": alive(read_pid(&self.dir().join("claude.lock"))), "nextPoll": next })
     }
     pub fn set_on(&self, on: bool) { if on { let _ = fs::remove_file(self.flag()); } else { let _ = fs::write(self.flag(), "off\n"); } }
 
     pub fn mode(&self) -> &'static str {
-        if let Ok(v) = fs::read_to_string(self.dir.join("mode.txt")) { match v.trim() { "auto" => return "auto", "manual" => return "manual", _ => {} } }
-        if read_json(&self.dir.join("queue_state.json")).map_or(false, |s| s["mode"] == "manual") { "manual" } else { "auto" }
+        if let Ok(v) = fs::read_to_string(self.dir().join("mode.txt")) { match v.trim() { "auto" => return "auto", "manual" => return "manual", _ => {} } }
+        if read_json(&self.dir().join("queue_state.json")).map_or(false, |s| s["mode"] == "manual") { "manual" } else { "auto" }
     }
-    pub fn set_mode(&self, mode: &str) { if mode == "auto" || mode == "manual" { let _ = fs::write(self.dir.join("mode.txt"), format!("{mode}\n")); } }
+    pub fn set_mode(&self, mode: &str) { if mode == "auto" || mode == "manual" { let _ = fs::write(self.dir().join("mode.txt"), format!("{mode}\n")); } }
 
     fn number(n: &Value) -> Option<i64> { n.as_i64().or_else(|| n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)).filter(|n| *n > 0) }
 
     pub fn approve(&self, number: &Value, on: bool) {
         let Some(n) = Self::number(number) else { return };
-        let d = self.dir.join("approve");
+        let d = self.dir().join("approve");
         let _ = fs::create_dir_all(&d);
         let _ = fs::write(d.join(if on { n.to_string() } else { format!("{n}.off") }), "");
     }
     pub fn act(&self, number: &Value, kind: &str) {
         let Some(n) = Self::number(number) else { return };
         if !["retry", "skip", "stop", "remove"].contains(&kind) { return; }
-        let d = self.dir.join("actions");
+        let d = self.dir().join("actions");
         let _ = fs::create_dir_all(&d);
         let _ = fs::write(d.join(format!("{n}.{kind}")), "");
     }
     pub fn answer(&self, number: &Value, text: &str) -> bool {
         let Some(n) = Self::number(number) else { return false };
         if text.trim().is_empty() || text.chars().count() > 4000 { return false; }
-        let (stage, d) = (self.dir.join("answers_tmp"), self.dir.join("actions"));
+        let (stage, d) = (self.dir().join("answers_tmp"), self.dir().join("actions"));
         if fs::create_dir_all(&stage).is_err() || fs::create_dir_all(&d).is_err() { return false; }
         let tmp = stage.join(format!("{n}.answer"));
         fs::write(&tmp, text).is_ok() && fs::rename(&tmp, d.join(format!("{n}.answer"))).is_ok()
     }
-    pub fn poll_now(&self) { let _ = fs::write(self.dir.join("poll_now"), ""); }
+    pub fn poll_now(&self) { let _ = fs::write(self.dir().join("poll_now"), ""); }
     pub fn set_poll_minutes(&self, m: &Value) -> bool {
         match m.as_i64().or_else(|| m.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)) {
-            Some(n) if (1..=1440).contains(&n) => fs::write(self.dir.join("poll_minutes.txt"), format!("{n}\n")).is_ok(),
+            Some(n) if (1..=1440).contains(&n) => fs::write(self.dir().join("poll_minutes.txt"), format!("{n}\n")).is_ok(),
             _ => false,
         }
     }
 
     pub fn details(&self) -> Value {
         let mut d = match self.state() { Value::Object(m) => m, _ => Map::new() };
-        let loop_state = read_json(&self.dir.join("loop_state.json")).unwrap_or(json!({}));
-        let q = read_json(&self.dir.join("queue_state.json")).unwrap_or(json!({ "cards": [], "halted_at": null }));
+        let loop_state = read_json(&self.dir().join("loop_state.json")).unwrap_or(json!({}));
+        let q = read_json(&self.dir().join("queue_state.json")).unwrap_or(json!({ "cards": [], "halted_at": null }));
         let cards: Vec<Value> = q["cards"].as_array().cloned().unwrap_or_default();
         let st = |c: &Value| c["state"].as_str().unwrap_or("").to_string();
         let handled = |c: &Value| {
@@ -190,7 +190,7 @@ impl Wm {
         d.insert("workStates".into(), q.get("work_states").cloned().unwrap_or(json!([])));
         d.insert("fetchStates".into(), q.get("fetch_states").cloned().unwrap_or(json!([])));
         d.insert("onBlock".into(), json!(q["on_block"].as_str().unwrap_or("")));
-        d.insert("pollPending".into(), json!(self.dir.join("poll_now").exists()));
+        d.insert("pollPending".into(), json!(self.dir().join("poll_now").exists()));
         d.insert("adoCounts".into(), Value::Object(ado));
         d.insert("services".into(), q.get("services").cloned().unwrap_or(json!([])));
         d.insert("servicesNote".into(), json!(q["services_note"].as_str().unwrap_or("")));
@@ -219,9 +219,10 @@ impl Wm {
     }
     pub fn cached_pat_set(&self) -> Option<bool> { *self.pat.lock().unwrap() }
 
-    pub fn set_pat(&self, token: &str) -> Result<(), String> {
+    pub fn set_pat(&self, token: &str, org: &str, project: &str) -> Result<(), String> {
         let t = token.trim();
         if t.is_empty() || t.len() > 300 || t.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("That does not look like a token (no spaces or line breaks)".into()); }
+        verify_read_only(org, project, t)?;   // nothing is stored unless the token can only read
         if !userenv::set(PAT_VAR, t) { return Err("Could not save the token to your Windows user environment".into()); }
         std::env::set_var(PAT_VAR, t);   // a Work Manager started from this app picks it up without a restart
         *self.pat.lock().unwrap() = Some(true);
@@ -258,6 +259,59 @@ impl Wm {
             Err(e) => json!({ "installed": false, "signedIn": false, "error": e.to_string() }),
         }
     }
+}
+
+pub const READ_ONLY_MSG: &str = "Provide a read-only token. Create it with only Work Items (Read) selected; tokens that can write (including Full access) are not stored.";
+
+fn b64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 { if i <= c.len() { o.push(T[(n >> (18 - 6 * i)) as usize & 63] as char) } else { o.push('=') } }
+    }
+    o
+}
+
+/// What a dry-run work item create answered. `Some(true)`: the token can write. `Some(false)`: refused for lack of permission, so it is read-only. `None`: inconclusive.
+fn writes(status: u16) -> Option<bool> {
+    match status { 200 | 201 => Some(true), 401 | 403 => Some(false), _ => None }
+}
+
+/// Server-side check that a token can read work items but cannot write them. Creates nothing: the probe is a `validateOnly` create.
+pub fn verify_read_only(org: &str, project: &str, token: &str) -> Result<(), String> {
+    let org = org.trim().trim_end_matches('/');
+    let project = project.trim();
+    if org.is_empty() || project.is_empty() { return Err("Save the Organization URL and Project first, then save the token, so it can be checked.".into()); }
+    let proj = project.replace(' ', "%20");
+    let auth = format!("Basic {}", b64(format!(":{token}").as_bytes()));
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
+
+    let read = agent.get(&format!("{org}/{proj}/_apis/wit/workitemtypes?api-version=7.1")).set("Authorization", &auth).set("Accept", "application/json").call();
+    match read {
+        Ok(r) => {
+            let body = r.into_string().unwrap_or_default();
+            if !body.trim_start().starts_with('{') { return Err("Azure DevOps did not accept this token (it may be wrong, expired or for another organization). Provide a valid read-only token.".into()); }
+        }
+        Err(ureq::Error::Status(401, _)) => return Err("Azure DevOps did not accept this token (wrong, expired or for another organization). Provide a valid read-only token.".into()),
+        Err(ureq::Error::Status(403, _)) => return Err("This token cannot read work items. Provide a read-only token with Work Items (Read).".into()),
+        Err(ureq::Error::Status(404, _)) => return Err("The Organization URL or Project name is wrong, so the token could not be checked.".into()),
+        Err(ureq::Error::Status(c, _)) => return Err(format!("Azure DevOps answered HTTP {c} while checking the token. Try again.")),
+        Err(e) => return Err(format!("Could not reach Azure DevOps to check the token: {e}")),
+    }
+
+    for ty in ["Task", "Bug", "User%20Story", "Issue", "Product%20Backlog%20Item", "Epic"] {
+        let url = format!("{org}/{proj}/_apis/wit/workitems/${ty}?validateOnly=true&api-version=7.1");
+        let res = agent.post(&url).set("Authorization", &auth).set("Content-Type", "application/json-patch+json")
+            .send_string(r#"[{"op":"add","path":"/fields/System.Title","value":"Mimi token check (not created)"}]"#);
+        let status = match res { Ok(r) => r.status(), Err(ureq::Error::Status(c, _)) => c, Err(e) => return Err(format!("Could not reach Azure DevOps to check the token: {e}")) };
+        match writes(status) {
+            Some(true) => return Err(READ_ONLY_MSG.into()),
+            Some(false) => return Ok(()),
+            None => continue,
+        }
+    }
+    Err(format!("Could not confirm that this token is read-only. {READ_ONLY_MSG}"))
 }
 
 fn countdown(ms: f64) -> String {
@@ -421,7 +475,7 @@ impl Runner {
                 if self.running(data) { return Ok(json!({ "ok": true, "message": "The Work Manager started." })); }
             }
             let why: String = fs::read_to_string(&err_file).unwrap_or_default().trim().lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" ").chars().take(400).collect();
-            Ok(json!({ "ok": false, "message": format!("The Work Manager did not start{}", if why.is_empty() { ". Check the data folder's work-manager.log.".to_string() } else { format!(": {why}") }) }))
+            Ok(json!({ "ok": false, "message": format!("The Work Manager did not start{}. Details: {}", if why.is_empty() { String::new() } else { format!(": {why}") }, data.join("work-manager-errors.txt").display()) }))
         };
         go().unwrap_or_else(|e| json!({ "ok": false, "message": format!("Could not start the Work Manager: {e}") }))
     }
@@ -467,13 +521,14 @@ pub fn find_repos(root: &Path, limit: usize) -> Vec<PathBuf> {
 }
 
 impl Wm {
-    pub fn services_file(&self) -> PathBuf { self.dir.join("services.json") }
-    fn overrides(&self) -> Map<String, Value> {
-        match read_json(&self.services_file()).map(|j| j["services"].clone()) { Some(Value::Object(m)) => m, _ => Map::new() }
+    /// `services.json` lives in the Work Manager's current data folder (the one it reads at start), not the folder Mimi started with.
+    pub fn services_file(data_dir: &Path) -> PathBuf { data_dir.join("services.json") }
+    fn overrides(file: &Path) -> Map<String, Value> {
+        match read_json(file).map(|j| j["services"].clone()) { Some(Value::Object(m)) => m, _ => Map::new() }
     }
-    pub fn service_rows(&self) -> Vec<Value> {
+    pub fn service_rows(&self, file: &Path) -> Vec<Value> {
         let d = self.details();
-        let ov = self.overrides();
+        let ov = Self::overrides(file);
         let mut base: Map<String, Value> = Map::new();
         for s in d["services"].as_array().into_iter().flatten() { if !s["yaml"].is_null() { if let Some(n) = s["name"].as_str() { base.insert(n.to_string(), s["yaml"].clone()); } } }
         let mut names: Vec<String> = base.keys().chain(ov.keys()).cloned().collect();
@@ -490,10 +545,10 @@ impl Wm {
             json!({ "name": name, "kind": kind, "path": path, "enabled": o["enabled"] != false, "yaml": y.cloned().unwrap_or(Value::Null), "source": source, "problem": problem })
         }).collect()
     }
-    pub fn save_services(&self, rows: &Value) -> Value {
+    pub fn save_services(&self, file: &Path, rows: &Value) -> Value {
         let go = || -> Result<Value, String> {
             let rows = rows.as_array().filter(|r| r.len() <= 200).ok_or("invalid list")?;
-            let base: Map<String, Value> = self.service_rows().into_iter().filter(|r| !r["yaml"].is_null()).map(|r| (r["name"].as_str().unwrap_or("").to_string(), r["yaml"].clone())).collect();
+            let base: Map<String, Value> = self.service_rows(file).into_iter().filter(|r| !r["yaml"].is_null()).map(|r| (r["name"].as_str().unwrap_or("").to_string(), r["yaml"].clone())).collect();
             let (mut out, mut seen) = (Map::new(), std::collections::HashSet::new());
             for r in rows {
                 let name = r["name"].as_str().unwrap_or("").trim().to_string();
@@ -512,8 +567,8 @@ impl Wm {
                     if !o.is_empty() { out.insert(name, Value::Object(o)); }
                 } else { out.insert(name, json!({ "kind": kind, "path": p, "enabled": enabled })); }
             }
-            write_atomic(&self.services_file(), &serde_json::to_string_pretty(&json!({ "version": 1, "services": out })).unwrap_or_default()).map_err(|e| e.to_string())?;
-            let skipped: Vec<String> = self.service_rows().iter().filter(|r| r["enabled"] == true && r["problem"] != "" && r["source"] != "config.yaml")
+            write_atomic(file, &serde_json::to_string_pretty(&json!({ "version": 1, "services": out })).unwrap_or_default()).map_err(|e| e.to_string())?;
+            let skipped: Vec<String> = self.service_rows(file).iter().filter(|r| r["enabled"] == true && r["problem"] != "" && r["source"] != "config.yaml")
                 .map(|r| format!("{}: {}", r["name"].as_str().unwrap_or(""), r["problem"].as_str().unwrap_or(""))).collect();
             Ok(json!({ "ok": true, "skipped": skipped }))
         };
@@ -560,9 +615,18 @@ mod tests {
     }
 
     #[test]
+    fn token_probe_and_base64() {
+        assert_eq!(b64(b":abc"), "OmFiYw==");
+        assert_eq!(b64(b"ab"), "YWI=");
+        assert_eq!(b64(b"abc"), "YWJj");
+        assert_eq!((writes(200), writes(401), writes(403), writes(400), writes(404)), (Some(true), Some(false), Some(false), None, None));
+        assert!(verify_read_only("", "P", "t").is_err());
+    }
+
+    #[test]
     fn controls_and_details() {
         let d = temp("ctl");
-        let wm = Wm::new(d.join("events.jsonl").to_str().unwrap());
+        let wm = Wm::new(d.clone());
         wm.set_on(false);
         assert_eq!(wm.state()["on"], false);
         wm.set_on(true);
@@ -587,14 +651,15 @@ mod tests {
     #[test]
     fn services_overrides() {
         let d = temp("svc");
-        let wm = Wm::new(d.join("events.jsonl").to_str().unwrap());
+        let wm = Wm::new(d.clone());
         let repo = d.join("api"); fs::create_dir_all(repo.join(".git")).unwrap();
-        let r = wm.save_services(&json!([{ "name": "api", "kind": "backend", "path": repo.to_string_lossy(), "enabled": true }]));
+        let f = Wm::services_file(&d);
+        let r = wm.save_services(&f, &json!([{ "name": "api", "kind": "backend", "path": repo.to_string_lossy(), "enabled": true }]));
         assert_eq!(r["ok"], true, "{r}");
-        let rows = wm.service_rows();
+        let rows = wm.service_rows(&f);
         assert_eq!(rows[0]["source"], "settings");
         assert_eq!(rows[0]["problem"], "");
-        assert_eq!(wm.save_services(&json!([{ "name": "a b", "kind": "ui", "path": "x" }]))["ok"], false);
+        assert_eq!(wm.save_services(&f, &json!([{ "name": "a b", "kind": "ui", "path": "x" }]))["ok"], false);
         assert_eq!(find_repos(&d, 10).len(), 1);
         assert_eq!(countdown(61.0 * 60000.0), "1h 01m");
         let _ = fs::remove_dir_all(d);

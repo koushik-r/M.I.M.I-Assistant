@@ -314,7 +314,7 @@
       <div class="set"><div class="txt"><b>When a card needs you</b><span>Wait for you and carry on with the others, or stop the whole queue.</span></div>
         <select id="d_onBlock"><option value="continue">Carry on with the others</option><option value="halt">Stop the queue</option></select></div>
       <div class="set"><div class="txt"><b>Card timeout</b><span>Minutes before a running card is given up on.</span></div><input id="d_cardTimeout" class="num2" type="number" min="1" max="1440"><span class="sub">min</span></div>
-      <div class="set"><div class="txt"><b>Open a pull request when a card is done</b><span>After the branch is pushed, the Work Manager opens a pull request into the card's base branch and links the card. Off by default. Needs Code (Read &amp; write) on your token or sign-in. Azure Repos only. It never merges.</span></div><button class="sw" id="d_openPr" type="button" aria-label="Open a pull request when a card is done"></button></div>
+      <div class="set"><div class="txt"><b>Open a pull request when a card is done</b><span>After the branch is pushed, the Work Manager opens a pull request into the card's base branch and links the card. Off by default. When on, the prompt sent to Claude also tells it a pull request will be raised and asks it to write the description. Needs Code (Read &amp; write) on your token or sign-in. Azure Repos only. It never merges.</span></div><button class="sw" id="d_openPr" type="button" aria-label="Open a pull request when a card is done"></button></div>
     </div>
     <div class="bar"><button id="dSave">Save Work Manager settings</button><span id="dMsg" class="msg"></span></div>
     <div class="sub" style="margin-bottom:14px">Saved for your Windows user in <span id="dFile"></span>. The Work Manager reads these when it starts (the poll interval and services apply live), so press <b>Restart</b> above after changing them.</div>
@@ -358,6 +358,7 @@
   <section id="companion" hidden>
     <h2 class="gh" style="margin-top:4px">Her</h2>
     <div class="card">
+      <div class="set"><div class="txt"><b>Show her</b><span>Turns the desktop pet and her alerts on or off. Applies at once.</span></div><button class="sw" id="swComp2" type="button" aria-label="Show the companion"></button></div>
       <div class="set"><div class="txt"><b>Name</b><span>What she is called in the tray and in chat.</span></div><input id="name" type="text" maxlength="40"></div>
       <div class="set"><div class="txt"><b>Hotkey</b><span>Turns her on and off, e.g. Control+I or F8. Leave empty for none.</span></div><input id="hotkey" type="text" maxlength="40"></div>
       <div class="set"><div class="txt"><b>When the app starts</b><span>Last state, always on, or always off.</span></div>
@@ -473,7 +474,7 @@
 
       <article data-doc="pr" hidden>
         <h3>Pull requests</h3>
-        <p>The Work Manager can open a pull request for you as the last step of a card. It is <b>off by default</b>.</p>
+        <p>The Work Manager can open a pull request for you as the last step of a card. It is <b>off by default</b>. When it is on, the prompt sent to Claude also says a pull request will be raised and asks for a reviewer-ready summary, which becomes the description.</p>
         <h4>Turn it on</h4>
         <ol>
           <li>Open <b>Settings, Work Manager, Work items</b>.</li>

@@ -150,6 +150,10 @@ impl CardSource for MockSource {
     }
 }
 
+pub fn describe_query(cfg: &Config) -> String {
+    format!("POST {}/{}/_apis/wit/wiql\n  {}", cfg.org_url, url_quote(&cfg.project), AdoSource::new(cfg).build_wiql())
+}
+
 fn wiql_quote(v: &str) -> String { format!("'{}'", v.replace('\'', "''")) }
 
 fn url_quote(s: &str) -> String {
@@ -181,9 +185,29 @@ impl AdoSource {
             None => req.call(),
         };
         match resp {
-            Ok(r) => Ok(r.into_json()?),
-            Err(ureq::Error::Status(code, _)) => bail!("Azure DevOps returned HTTP {code} for {method} {url}"),
-            Err(e) => bail!("Azure DevOps unreachable: {e}"),
+            Ok(r) => {
+                let text = r.into_string()?;
+                serde_json::from_str(&text).map_err(|_| {
+                    let signin = text.to_lowercase().contains("sign in") || text.contains("<html");
+                    anyhow!("Azure DevOps did not return JSON for {method} {url}{}\nResponse starts: {}",
+                        if signin { ": it sent a sign-in page, so the token or sign-in was not accepted (wrong, expired, or for another organization)" } else { "" },
+                        crate::util::head_chars(text.trim(), 300))
+                })
+            }
+            Err(ureq::Error::Status(code, r)) => {
+                let body = r.into_string().unwrap_or_default();
+                let msg = serde_json::from_str::<Value>(&body).ok().and_then(|v| v.get("message").map(vstr)).unwrap_or_else(|| crate::util::head_chars(body.trim(), 300));
+                let hint = match code {
+                    401 | 203 => "the token is missing, wrong or expired; save a new one in Settings > Work Manager",
+                    403 => "the token or account lacks permission (needs Work Items: Read)",
+                    404 => "the organization URL or project name is wrong, or the token cannot see it",
+                    _ => "",
+                };
+                bail!("Azure DevOps returned HTTP {code} for {method} {url}{}{}",
+                    if hint.is_empty() { String::new() } else { format!(": {hint}") },
+                    if msg.is_empty() { String::new() } else { format!("\nAzure DevOps said: {msg}") })
+            }
+            Err(e) => bail!("Azure DevOps unreachable ({method} {url}): {e}"),
         }
     }
 

@@ -90,7 +90,7 @@ impl Ctx {
             } else {
                 self.send("power", json!(false));
                 let _ = w.set_ignore_cursor_events(true);
-                let _ = w.hide();
+                crate::hide_window(&w);
             }
         }
         self.rebuild_tray();

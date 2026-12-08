@@ -59,6 +59,15 @@ pub(crate) fn announce_current(app: &AppHandle) {
     announce(app, &st.store.load());
 }
 
+pub(crate) fn hide_window(w: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        unsafe { ShowWindow(h.0 as _, SW_HIDE) };
+    }
+    let _ = w.hide();
+}
+
 pub(crate) fn show_inactive(w: &tauri::WebviewWindow) {
     #[cfg(windows)]
     if let Ok(h) = w.hwnd() {
@@ -194,7 +203,7 @@ fn main() {
             let ctx = Arc::new(ctx::Ctx {
                 app: handle.clone(), music: music::Music::new(&dir, store.state.get("music")), store: Mutex::new(store),
                 config: Mutex::new(config), music_state: Mutex::new(serde_json::json!({ "playing": false, "title": "", "count": 0 })),
-                update: Mutex::new(None), wm: wm::Wm::new(&events_file), wm_config, runner: wm::Runner::new(app.path().resource_dir().ok(), dir.clone()),
+                update: Mutex::new(None), wm: wm::Wm::new(wm_config.data_dir()), wm_config, runner: wm::Runner::new(app.path().resource_dir().ok(), dir.clone()),
                 events_file: events_file.clone(), ready: std::sync::atomic::AtomicBool::new(false), tray: Mutex::new(None),
             });
             app.manage(ctx.clone());

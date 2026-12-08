@@ -138,11 +138,22 @@ fn volume_ok(v: &Value) -> Option<f64> { v.as_f64().filter(|v| (0.0..=1.0).conta
 #[tauri::command]
 pub fn music_volume(w: WebviewWindow, ctx: C, v: Value) { if is_main(&w) { if let Some(v) = volume_ok(&v) { ctx.set_pref("volume", json!(v)); } } }
 
+/// The board address from the saved settings, for when the Work Manager has not written its own yet (not running, or just started).
+fn configured_ado_url(ctx: &Ctx) -> String {
+    let c = ctx.wm_config.read();
+    let (org, project) = (c["orgUrl"].as_str().unwrap_or("").trim_end_matches('/'), c["project"].as_str().unwrap_or("").trim());
+    if org.is_empty() || project.is_empty() || !devops_url_ok(org) { return String::new(); }
+    format!("{org}/{}", project.replace(' ', "%20"))
+}
+
 fn details(ctx: &Ctx) -> Value {
     let mut d = ctx.wm.details();
+    let d_ado_empty = d["adoUrl"].as_str().unwrap_or("").is_empty();
     let missing = ctx.wm_config.missing(ctx.wm.cached_pat_set());
     if let Value::Object(m) = &mut d {
         m.insert("companionOn".into(), json!(ctx.is_on()));
+        if d_ado_empty { m.insert("adoUrl".into(), json!(configured_ado_url(ctx))); }
+        m.insert("errorLog".into(), json!(ctx.wm_config.data_dir().join("work-manager-errors.txt").to_string_lossy()));
         m.insert("configured".into(), json!(missing.is_empty()));
         m.insert("missing".into(), json!(missing));
     }
@@ -243,7 +254,7 @@ pub async fn repos_scan(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
 #[tauri::command]
 pub fn services_save(w: WebviewWindow, ctx: C, rows: Value) -> Value {
     if !is_settings(&w) { return json!({ "ok": false, "error": NOPE }); }
-    let r = ctx.wm.save_services(&rows);
+    let r = ctx.wm.save_services(&wm::Wm::services_file(&ctx.wm_config.data_dir()), &rows);
     if r["ok"] == true { ctx.push_settings(); }
     r
 }
@@ -257,6 +268,7 @@ pub fn wm_save(w: WebviewWindow, ctx: C, values: Value) -> Value {
     if !is_settings(&w) { return json!({ "ok": false, "error": NOPE }); }
     let before = ctx.wm_config.read().to_string();
     if let Err(e) = ctx.wm_config.save(&values) { return json!({ "ok": false, "error": e }); }
+    ctx.wm.set_dir(ctx.wm_config.data_dir());   // the dashboard now reads the Work Manager's new folder
     ctx.push_settings();
     let configured = ctx.config.lock().unwrap().events_file.clone();
     json!({ "ok": true, "changed": before != ctx.wm_config.read().to_string(), "restartApp": events_path(&ctx, &configured) != ctx.events_file })
@@ -265,7 +277,15 @@ pub fn wm_save(w: WebviewWindow, ctx: C, values: Value) -> Value {
 #[tauri::command]
 pub async fn wm_pat(w: WebviewWindow, ctx: C<'_>, token: Option<String>) -> Result<Value, String> {
     if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
-    let r = match token { None => ctx.wm.clear_pat(), Some(t) => ctx.wm.set_pat(&t) };
+    let r = match token {
+        None => ctx.wm.clear_pat(),
+        Some(t) => {
+            let cfg = ctx.wm_config.read();
+            let (org, project) = (cfg["orgUrl"].as_str().unwrap_or("").to_string(), cfg["project"].as_str().unwrap_or("").to_string());
+            let c2: Arc<Ctx> = ctx.inner().clone();
+            tauri::async_runtime::spawn_blocking(move || c2.wm.set_pat(&t, &org, &project)).await.map_err(|e| e.to_string())?
+        }
+    };
     Ok(match r { Ok(()) => { ctx.push_settings(); json!({ "ok": true }) } Err(e) => json!({ "ok": false, "error": e }) })
 }
 
@@ -292,6 +312,7 @@ pub async fn az_status(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> { 
 pub async fn settings_get(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
     if !is_settings(&w) { return Ok(Value::Null); }
     let d = details(&ctx);
+    let svc_file = wm::Wm::services_file(&ctx.wm_config.data_dir());
     let (public, file) = { let c = ctx.config.lock().unwrap(); (c.public(), c.file.to_string_lossy().into_owned()) };
     Ok(json!({
         "config": public, "configFile": file, "prefs": ctx.prefs(),
@@ -301,7 +322,7 @@ pub async fn settings_get(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String>
         "wmConfig": { "values": ctx.wm_config.read(), "missing": ctx.wm_config.missing(ctx.wm.cached_pat_set()), "patSet": ctx.wm.cached_pat_set() == Some(true),
             "file": ctx.wm_config.file.to_string_lossy(), "dataDir": ctx.wm_config.data_dir().to_string_lossy(), "eventsFile": ctx.events_file },
         "update": { "current": crate::update::CURRENT, "available": ctx.update.lock().unwrap().clone() },
-        "services": { "linked": true, "file": ctx.wm.services_file().to_string_lossy(), "note": d["servicesNote"], "rows": ctx.wm.service_rows() },
+        "services": { "linked": true, "file": svc_file.to_string_lossy(), "note": d["servicesNote"], "rows": ctx.wm.service_rows(&svc_file) },
     }))
 }
 

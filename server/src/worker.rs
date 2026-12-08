@@ -71,7 +71,7 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
     let (session_id, prompt) = if resuming {
         (session.unwrap(), build_resume_prompt(plan, &card.answer))
     } else {
-        (uuid::Uuid::new_v4().to_string(), build_prompt(plan, card))
+        (uuid::Uuid::new_v4().to_string(), build_prompt(cfg, plan, card))
     };
     queue.set_state(card.id, "Running", Upd {
         session_id: Some(&session_id),
@@ -162,6 +162,10 @@ fn finish(cfg: &Config, queue: &Queue, card: &CardRow, plan: Option<&Plan>, out:
     let text = if out.state == "Done" || out.state == "NeedsInput" { out.summary.clone() } else { out.reason.clone() };
     fn opt(s: &str) -> Option<&str> {
         if s.is_empty() { None } else { Some(s) }
+    }
+    if out.state == "Failed" {
+        crate::util::report_error(&cfg.data_dir, &format!("Card #{} failed", card.number),
+            &format!("{} {}: {}\nReason: {}\nRepo: {}  Branch: {}\n\n{}", card.ty, card.number, card.title, out.reason, out.repo.as_deref().unwrap_or("-"), plan.map(|p| p.branch.as_str()).unwrap_or("-"), cfg.summary_for_log()));
     }
     queue.set_state(card.id, out.state, Upd {
         reason: opt(&out.reason), summary: opt(&out.summary), repo: out.repo.as_deref(), base_branch: out.base.as_deref(),

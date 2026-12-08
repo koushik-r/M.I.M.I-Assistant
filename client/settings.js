@@ -118,7 +118,7 @@ function renderWorkManager() {
   $('mAuto').className = manual ? '' : 'sel'; $('mManual').className = manual ? 'sel' : '';
   $('modeHelp').textContent = manual ? 'Manual: only cards you choose with "Work on this" are worked on.' : 'Auto: every queued card is worked on, Story first, then Bug, Defect, Issue.';
   $('swWm').className = 'sw' + (s.on ? ' on' : ''); $('swWm').disabled = !s.running;
-  $('swComp').className = 'sw' + (s.companionOn ? ' on' : '');
+  $('swComp').className = 'sw' + (s.companionOn ? ' on' : ''); $('swComp2').className = 'sw' + (s.companionOn ? ' on' : '');
   if (s.pollMinutes && document.activeElement !== $('pollNum') && document.activeElement !== $('pollSel')) {
     $('pollNum').value = s.pollMinutes;
     $('pollSel').value = PRESETS.includes(s.pollMinutes) ? String(s.pollMinutes) : '';
@@ -126,12 +126,14 @@ function renderWorkManager() {
   const info = $('info'); info.replaceChildren();
   for (const [k, v] of [['Azure DevOps project', s.adoUrl || '-'], ['Fetched states', (s.fetchStates || []).join(', ') || '-'],
     ['Worked on', (s.workStates || []).join(', ') || '-'], ['Poll interval', s.pollMinutes ? s.pollMinutes + ' minutes' : '-'],
-    ['When a card needs you', s.onBlock === 'halt' ? 'stop the whole queue' : 'wait for you, others carry on']]) info.append(el('span', 'k', k), el('span', '', v));
+    ['When a card needs you', s.onBlock === 'halt' ? 'stop the whole queue' : 'wait for you, others carry on'],
+    ['Error log (detailed)', s.errorLog || '-']]) info.append(el('span', 'k', k), el('span', '', v));
 }
 $('mAuto').onclick = async () => { await api.workManager.setMode('auto'); load(); };
 $('mManual').onclick = async () => { await api.workManager.setMode('manual'); load(); };
 $('swWm').onclick = async () => { if (data?.workManager) { await api.workManager.setOn(!data.workManager.on); load(); } };
-$('swComp').onclick = async () => { if (data?.workManager) { await api.workManager.setCompanion(!data.workManager.companionOn); setTimeout(load, 300); } };
+const toggleCompanion = async () => { if (data?.workManager) { await api.workManager.setCompanion(!data.workManager.companionOn); setTimeout(load, 300); } };
+$('swComp').onclick = toggleCompanion; $('swComp2').onclick = toggleCompanion;
 $('pollSel').onchange = () => { if ($('pollSel').value) $('pollNum').value = $('pollSel').value; };
 $('pollSave').onclick = async () => {
   const ok = await api.workManager.setPollMinutes(Number($('pollNum').value));
@@ -183,7 +185,7 @@ function renderWorkManagerConfig() {
   $('dFile').textContent = d.file;
   if (!wmDirty) fillWm();
   authRows();
-  $('patHelp').textContent = d.patSet ? 'A token is saved for your Windows user. Paste a new one to replace it.' : 'Needs Work Items (Read), plus Code (Read & write) if pull requests are on. Kept only in your Windows user settings, never in a file.';
+  $('patHelp').textContent = d.patSet ? 'A token is saved for your Windows user. Paste a new one to replace it.' : 'Read-only only: create it with just Work Items (Read). It is checked before it is saved, and a token that can write is refused. Kept only in your Windows user settings, never in a file.';
   $('patClear').disabled = !d.patSet;
   const b = $('wmStatus'), run = data.wmRun.running;
   b.hidden = false;
@@ -214,7 +216,7 @@ $('patSave').onclick = async () => {
   const r = await api.workManagerConfig.setPat($('patInput').value);
   $('patInput').value = '';
   if (!r.ok) { dmsg(r.error, 'err'); return; }
-  dmsg('Token saved for your Windows user.'); await load();
+  dmsg('Read-only token verified and saved for your Windows user.'); await load();
 };
 $('patClear').onclick = async () => {
   const r = await api.workManagerConfig.setPat(null);

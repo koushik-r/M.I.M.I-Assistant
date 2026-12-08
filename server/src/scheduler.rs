@@ -113,7 +113,8 @@ pub fn poll_once(cfg: &Config, queue: &Queue, source: &dyn CardSource, force: bo
     let cards = match source.fetch() {
         Ok(c) => c,
         Err(e) => {
-            warn!("poll failed: {e}");
+            warn!("poll failed: {e:#}");
+            crate::util::report_error(&cfg.data_dir, "Poll of Azure DevOps failed", &format!("{e:#}\n\nQuery:\n  {}\n\n{}", crate::sources::describe_query(cfg), cfg.summary_for_log()));
             return json!({"error": e.to_string()});
         }
     };

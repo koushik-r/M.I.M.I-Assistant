@@ -72,6 +72,8 @@ fn main() -> ExitCode {
         Ok(c) => c,
         Err(e) => {
             eprintln!("config error: {e}");
+            util::report_error(&config::guess_data_dir(), "Work Manager could not start (config error)",
+                &format!("{e:#}\n\nFix it in Mimi: Settings > Work Manager (Azure DevOps, folders, repos), then press Start.\nConfig file: {}", config::user_config_path().display()));
             return ExitCode::from(2);
         }
     };

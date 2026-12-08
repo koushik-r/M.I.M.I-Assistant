@@ -66,6 +66,16 @@ impl Config {
             String::new()
         }
     }
+    /// Settings worth knowing when something fails. Never includes the token.
+    pub fn summary_for_log(&self) -> String {
+        let repos = if self.repos.is_empty() { "  (none)".to_string() } else {
+            self.repos.values().map(|r| format!("  {} [{}] {}  git={}", r.name, r.kind, r.path, Path::new(&r.path).join(".git").exists())).collect::<Vec<_>>().join("\n")
+        };
+        format!("Settings in use:\n  org_url: {}\n  project: {}\n  auth: {}\n  token variable {} is {}\n  environment_field: {}\n  fetched states: {}\n  worked-on states: {}\n  work item types: {}\n  repos folder: {}\n  data folder: {}\n  poll: every {} min, card timeout {} min, open PR: {}\nRepos:\n{}",
+            self.org_url, self.project, self.auth, self.pat_env_var, if self.pat().is_ok() { "set" } else { "NOT set" }, self.environment_field,
+            self.states.join(", "), self.work_states.join(", "), self.work_item_types.join(", "),
+            self.claude_project_dir, self.data_dir.display(), self.poll_interval_minutes, self.card_timeout_minutes, self.open_pr, repos)
+    }
     pub fn mode_path(&self) -> PathBuf { self.data_dir.join("mode.txt") }
     pub fn approve_dir(&self) -> PathBuf { self.data_dir.join("approve") }
     pub fn lock_path(&self) -> PathBuf { self.data_dir.join("claude.lock") }
@@ -118,6 +128,15 @@ pub fn user_config_path() -> PathBuf {
 pub fn default_data_dir() -> PathBuf {
     let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| home().join("AppData").join("Local"));
     base.join("Mimi").join("data")
+}
+
+/// Where the Work Manager keeps its files, even when the full config cannot be loaded.
+pub fn guess_data_dir() -> PathBuf {
+    read_user_config().ok()
+        .and_then(|v| get(&v, &["paths", "data_dir"]).map(vstr))
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default_data_dir)
 }
 
 pub fn default_summary_file() -> PathBuf {

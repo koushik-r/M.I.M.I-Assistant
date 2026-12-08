@@ -148,6 +148,22 @@ fn rotate(path: &Path) {
     let _ = fs::rename(path, name(1));
 }
 
+pub const ERROR_FILE: &str = "work-manager-errors.txt";
+
+/// Appends a detailed, human-readable entry to `work-manager-errors.txt` in the data folder.
+/// Never contains tokens: callers pass only the error chain and a settings summary.
+pub fn report_error(dir: &Path, context: &str, detail: &str) {
+    let _ = fs::create_dir_all(dir);
+    let path = dir.join(ERROR_FILE);
+    if fs::metadata(&path).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        let _ = fs::rename(&path, dir.join("work-manager-errors.old.txt"));
+    }
+    let entry = format!("==== {} | {} ====\n{}\n\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), context, detail.trim_end());
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = f.write_all(entry.as_bytes());
+    }
+}
+
 pub fn log(level: &str, msg: &str) {
     let g = LOGGER.lock().unwrap();
     let Some(l) = g.as_ref() else { return };
