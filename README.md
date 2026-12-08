@@ -109,8 +109,3 @@ Keep Rust's build folder outside OneDrive or other synced folders: `$env:CARGO_T
 1. Raise the version in `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and `client/package.json` (same number).
 2. `scripts\package-release.ps1` builds `release\Mimi-Setup.exe`, `install.ps1` and `SHA256SUMS`.
 3. `gh release create vX.Y.Z release\* --title "Mimi X.Y.Z" --notes "..."`. Installed apps see the new tag within a day. The release must be a normal (not draft or pre-release) release with those three files attached.
-
-**Code signing (Azure Trusted Signing):** unsigned installers get blocked by Defender ASR on managed PCs. One-time setup:
-1. In Azure: `az provider register -n Microsoft.CodeSigning`, create a *Trusted Signing account*, complete *Identity validation* (individual or organization), then create a *Public Trust* *Certificate profile*. Give whoever builds the role *Trusted Signing Certificate Profile Signer* on the account.
-2. On the build PC: `scripts\sign.ps1 -Setup` (fetches the Azure signing library and signtool), then `az login`.
-3. Set `MIMI_TS_ENDPOINT` (the account's region endpoint, e.g. `https://eus.codesigning.azure.net`), `MIMI_TS_ACCOUNT` and `MIMI_TS_PROFILE`. `scripts\package-release.ps1` then signs `mimi-work-manager.exe`, `mimi-app.exe` and the installer, and fails if the installer is not validly signed. (Any other signer works too: set `MIMI_SIGN_COMMAND` to a command with `%1` for the file.)
