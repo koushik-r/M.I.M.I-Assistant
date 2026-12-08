@@ -29,6 +29,10 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Koushik R",
+    "copyright": "Copyright (c) 2026 Koushik R",
+    "shortDescription": "Mimi desktop companion and Azure DevOps Work Manager",
+    "homepage": "https://github.com/koushik-r/M.I.M.I-Assistant",
     "targets": [
       "nsis"
     ],

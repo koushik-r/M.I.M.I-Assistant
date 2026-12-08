@@ -37,8 +37,18 @@ try {
   $got = (Get-FileHash (Join-Path $tmp 'Mimi-Setup.exe') -Algorithm SHA256).Hash.ToLower()
   if (-not $want -or $want -ne $got) { throw 'Checksum mismatch for Mimi-Setup.exe - nothing was installed.' }
 
+  $sig = Get-AuthenticodeSignature (Join-Path $tmp 'Mimi-Setup.exe')
+  Write-Host ("Installer signature: {0}" -f $(if ($sig.Status -eq 'Valid') { $sig.SignerCertificate.Subject } else { $sig.Status }))
   Get-Process -Name $procs -ErrorAction SilentlyContinue | Stop-Process -Force
-  Start-Process (Join-Path $tmp 'Mimi-Setup.exe') -ArgumentList '/S', '/R' -Wait
+  try {
+    Start-Process (Join-Path $tmp 'Mimi-Setup.exe') -ArgumentList '/S', '/R' -Wait
+  } catch {
+    Write-Host ''
+    Write-Host 'Windows blocked the installer from running (likely Defender Attack Surface Reduction or AppLocker set by your administrator).' -ForegroundColor Yellow
+    Write-Host "Ask IT to allow it, giving them this SHA256: $got" -ForegroundColor Yellow
+    Write-Host "Release: https://github.com/$Repo/releases" -ForegroundColor Yellow
+    throw
+  }
   Set-UserPath $app $true
   Write-Host 'Installed Mimi. She starts now; the first run opens Settings so you can connect Azure DevOps.'
   Write-Host 'Open a new terminal to use:  mimi-work-manager --help'
