@@ -84,6 +84,7 @@ fn build(cfg: &Config) -> anyhow::Result<Value> {
         "mode": get_mode(cfg),
         "ado_url": cfg.ado_project_url(),
         "poll_interval_minutes": get_poll_minutes(cfg),
+        "graph": crate::graph::describe(cfg, all.iter().any(|r| r.state == "Running")),
         "idle_timeout_minutes": crate::scheduler::get_idle_minutes(cfg),
         "work_states": cfg.work_states,
         "fetch_states": cfg.states,

@@ -141,6 +141,11 @@
           </div>
         </div>
 
+        <div class="graph-strip" id="graphStrip" hidden>
+          <div class="g-main"><div class="eyebrow">CODE GRAPH</div><div id="gStatus" class="g-status"></div><div id="gTargets" class="g-targets"></div></div>
+          <button class="btn small" id="gUpdate">Update graph</button>
+        </div>
+
         <div id="multi" class="multi" hidden><button class="btn small primary" id="sendAll"></button><span class="tiny">Sends every answer you typed. The cards then run one at a time, in queue order.</span></div>
 
         <div class="content-grid">
@@ -324,6 +329,15 @@
       <div class="card" id="svcList"></div>
       <div class="bar"><button id="svcScan">Add repos from a folder…</button><button id="svcAdd" class="ghost">Add one repo…</button><span id="svcMsg" class="msg"></span></div>
     </div>
+    <h2>Code graph</h2>
+    <div class="card" id="graphCard">
+      <div class="set"><div class="txt"><b>Graph folder</b></div><input id="g_root" class="wide" type="text" placeholder="Where the graphs are written"><button id="g_browse" class="ghost">Browse…</button></div>
+      <div class="set"><div class="txt"><b>Build with</b></div><div class="seg" id="g_method"><button data-v="command">Command</button><button data-v="claude">Claude</button></div></div>
+      <div class="set" id="g_buildRow"><div class="txt"><b>First build command</b></div><input id="g_build" class="wide" type="text" spellcheck="false"></div>
+      <div class="set" id="g_updRow"><div class="txt"><b>Update command</b></div><input id="g_update" class="wide" type="text" spellcheck="false"></div>
+      <div id="g_targets"></div>
+      <div class="bar"><button id="g_add" class="ghost">Add repo and branch</button><button id="g_save">Save graph settings</button><span id="g_msg" class="msg"></span></div>
+    </div>
     <h2>Work items</h2>
     <div class="card">
       <div class="set"><div class="txt"><b>Work item types</b><span>Comma separated.</span></div><input id="d_workItemTypes" class="wide" type="text"></div>
@@ -417,6 +431,7 @@
       <button data-doc="start" class="sel">Getting started</button>
       <button data-doc="azure">Connect Azure Boards</button>
       <button data-doc="cards">How cards get worked</button>
+      <button data-doc="graph">Code graph</button>
       <button data-doc="pr">Pull requests</button>
       <button data-doc="music" data-dev>Music</button>
       <button data-doc="companion" data-dev>Her chat brain</button>
@@ -509,6 +524,24 @@
         </dl>
       </article>
 
+      <article data-doc="graph" hidden>
+        <h3>Code graph</h3>
+        <p>The code graph is a map of a repo's code (made by <b>Graphify</b>) that Claude can read instead of searching every file, which saves tokens. You choose where graphs are kept and which repo and branch pairs are covered, then update them from the Work Manager window.</p>
+        <ol>
+          <li><b>Install Graphify</b> once on this computer, so the <code>graphify</code> command works in a terminal (see the Graphify project's own instructions).</li>
+          <li>Open <b>Settings, Work Manager, Code graph</b>. Pick the <b>Graph folder</b>, choose how to build, and use <b>Add repo and branch</b> for each pair. Press <b>Save graph settings</b>.</li>
+          <li>In the Work Manager window, the <b>Code graph</b> box shows when each pair was last updated. Press <b>Update graph</b> to update them.</li>
+        </ol>
+        <p><b>Build with Command</b> runs your commands without any model, so it uses no tokens. <code>{path}</code> stands for the folder being graphed. The first build uses the first command; later updates use the update command. <b>Build with Claude</b> asks Claude to run Graphify for you and uses tokens.</p>
+        <p>An update never changes your repos or the branch they are on: each branch is checked out into its own copy under the graph folder. Updates are only allowed while no card is working, and cards wait while a graph is updating.</p>
+        <h4>If something goes wrong</h4>
+        <dl>
+          <dt>Update graph is greyed out</dt><dd>A card is working, a graph is already updating, or the graph folder or the repo and branch list is not set. Hover the button to see which.</dd>
+          <dt>"graphify was not found"</dt><dd>Graphify is not installed, or its folder is not on the PATH of this app. Install it, restart the app, or type the full path to it in the command.</dd>
+          <dt>"branch was not found"</dt><dd>The branch is not in that repo (the list comes from the repo's local and origin branches). Pick it again in Settings.</dd>
+          <dt>An update fails</dt><dd>The reason is shown next to the repo and branch in the Code graph box, and the full text is in the Work Manager log.</dd>
+        </dl>
+      </article>
       <article data-doc="pr" hidden>
         <h3>Pull requests</h3>
         <p>The Work Manager can open a pull request for you as the last step of a card. It is <b>off by default</b>. When it is on, the prompt sent to Claude also says a pull request will be raised and asks for a reviewer-ready summary, which becomes the description.</p>

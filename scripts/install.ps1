@@ -1,4 +1,4 @@
-param([string]$Version = 'latest', [string]$Repo = 'koushik-r/M.I.M.I-Assistant', [switch]$Uninstall)
+param([string]$Version = 'latest', [string]$Repo = 'koushik-r/Work-Management', [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

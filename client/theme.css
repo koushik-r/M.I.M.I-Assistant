@@ -288,3 +288,14 @@ body.gated #settingsLayer,body.gated #docsLayer{display:none!important}
 .gate-tabs{display:flex;gap:4px;padding:3px;background:var(--field);border:1px solid var(--border);border-radius:11px;margin:2px 0 4px}
 .gate-tabs button{flex:1;border:0;border-radius:8px;padding:8px 6px;background:none;color:var(--muted);font-weight:600;cursor:pointer}
 .gate-tabs button.sel{background:var(--accent-strong);color:#fff}
+
+/* code graph strip (next to the cards) */
+.graph-strip{display:flex;align-items:flex-start;gap:14px;margin-top:10px;padding:11px 13px;border:1px solid var(--border);background:var(--panel2);border-radius:12px}
+.graph-strip[hidden]{display:none}
+.g-main{flex:1;min-width:0}
+.g-status{margin-top:3px;font-weight:650;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.g-note{color:var(--muted);font-weight:400;font-size:12px}
+.g-targets{margin-top:6px;display:flex;flex-direction:column;gap:2px}
+.g-row{display:flex;gap:10px;font-size:12px;color:var(--muted);justify-content:space-between}
+.g-row .g-name{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-row.bad .g-when{color:#ff8a8a}

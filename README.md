@@ -24,12 +24,12 @@ There is no database, no Python and no .NET. Everything is plain files, and ever
 No account, token or clone needed. In PowerShell:
 
 ```powershell
-irm https://github.com/koushik-r/M.I.M.I-Assistant/releases/latest/download/install.ps1 | iex
+irm https://github.com/koushik-r/Work-Management/releases/latest/download/install.ps1 | iex
 ```
 
 It downloads the latest release's `WorkManagement-Setup.exe`, checks it against `SHA256SUMS`, installs it for your user only (no administrator rights, `%LOCALAPPDATA%\Work Management`), puts `work-manager` on your PATH and starts Work Management. The first run opens **Settings** so you can connect Azure DevOps (organization URL, project, repos folder and your token); there are no config or env files to write.
 
-Other options (save the script, then run it): `.\install.ps1 -Version v1.2.0` for a specific release, `.\install.ps1 -Uninstall` to remove Work Management (your data stays; use Settings, General, **Delete app data** to remove that too). You can also just download `WorkManagement-Setup.exe` from the [Releases](https://github.com/koushik-r/M.I.M.I-Assistant/releases) page.
+Other options (save the script, then run it): `.\install.ps1 -Version v1.0.0` for a specific release, `.\install.ps1 -Uninstall` to remove Work Management (your data stays; use Settings, General, **Delete app data** to remove that too). You can also just download `WorkManagement-Setup.exe` from the [Releases](https://github.com/koushik-r/Work-Management/releases) page.
 
 Windows may warn about an unknown publisher until the installer is code-signed; the checksum is verified either way.
 
@@ -103,7 +103,7 @@ npm run app:dev              # run the app from source
 npm run app:build            # NSIS installer in <target dir>\release\bundle\nsis
 ```
 
-Keep Rust's build folder outside OneDrive or other synced folders: `$env:CARGO_TARGET_DIR = "$env:USERPROFILE\mimi-target"` (the packaging script does this by default). Tests: `cargo test` in `server` and in `client/src-tauri`.
+Keep Rust's build folder outside OneDrive or other synced folders: `$env:CARGO_TARGET_DIR = "$env:USERPROFILE\wm-target"` (the packaging script does this by default). Tests: `cargo test` in `server` and in `client/src-tauri`.
 
 **Release (maintainers):**
 1. Raise the version in `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and `client/package.json` (same number).

@@ -494,6 +494,34 @@ function clocks() {
 
 const PILL = { off: ['gray', 'Work Manager off'], bad: ['red', 'Work Manager not running'], on: ['green', 'Work Manager on'], working: ['solid', 'Work Manager working'] };
 function setPill(kind, text) { const p = $('pill'); p.className = 'status-chip ' + PILL[kind][0]; p.textContent = text || PILL[kind][1]; }
+const agoText = (secs) => { const m = Math.max(0, Math.round(secs / 60)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+function renderGraph(s) {
+  const g = s.graph, box = $('graphStrip');
+  box.hidden = !g || !g.configured;
+  if (box.hidden) return;
+  const now = g.now + (Date.now() - seenAt) / 1000;
+  const status = $('gStatus'); status.replaceChildren();
+  if (g.running) {
+    status.append(chip('Updating', 'blue'), el('span', '', g.current ? ` ${g.current.repo} · ${g.current.branch}` : ''));
+  } else {
+    const last = Math.max(0, ...g.targets.map((t) => t.last_ok || 0));
+    status.append(el('span', '', last ? `Last updated ${agoText(now - last)}` : 'Not updated yet'));
+    if (g.message) status.append(el('span', 'g-note', ' · ' + g.message));
+  }
+  const list = $('gTargets'); list.replaceChildren();
+  for (const t of g.targets) {
+    const active = g.running && g.current && g.current.repo === t.repo && g.current.branch === t.branch;
+    const when = active ? 'updating now' : t.ok === false ? `failed: ${t.message || 'see the log'}` : t.last_ok ? `updated ${agoText(now - t.last_ok)}` : 'not updated yet';
+    const row = el('div', 'g-row' + (t.ok === false && !active ? ' bad' : ''));
+    row.append(el('span', 'g-name', `${t.repo} · ${t.branch}`), el('span', 'g-when', when));
+    list.append(row);
+  }
+  const b = $('gUpdate');
+  b.disabled = !g.can_update; b.title = g.can_update ? 'Update the graph for the repos and branches set in Settings' : g.why_not;
+  b.textContent = g.running ? 'Updating…' : 'Update graph';
+}
+$('gUpdate').onclick = async () => { $('gUpdate').disabled = true; await api.graph.now(); setTimeout(tick, 1500); };
+
 function render(s) {
   cur = s; seenAt = Date.now();
   if (s && s.version) $('footVer').textContent = 'v' + s.version;
@@ -512,6 +540,7 @@ function render(s) {
   $('pollNow').textContent = s.pollPending ? '↻ Refreshing…' : '↻ Refresh';
   $('board').disabled = !s.adoUrl;
   renderStats(s);
+  renderGraph(s);
   renderTable(s);
   renderDetail(s);
   renderCompact(s);

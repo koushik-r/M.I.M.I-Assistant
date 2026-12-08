@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn library_add_remove_and_migration() {
-        let d = std::env::temp_dir().join(format!("mimi-music-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("wm-music-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         let legacy = json!({ "tracks": [{ "id": 3, "title": "Old", "artist": "A", "source": "youtube", "videoId": "dQw4w9WgXcQ" }, { "id": 4, "title": "Bad", "videoId": "x" }], "nextId": 4 });
@@ -342,7 +342,7 @@ mod tests {
         assert_eq!(iso_seconds("PT1H2M3S"), 3723);
         assert_eq!(iso_seconds("PT45S"), 45);
         assert_eq!(enc("a b&c"), "a%20b%26c");
-        let d = std::env::temp_dir().join(format!("mimi-music2-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("wm-music2-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
         let m = Music::new(&d, None);
         assert!(m.search("youtube", "a", "", "").unwrap_err().contains("at least 2"));

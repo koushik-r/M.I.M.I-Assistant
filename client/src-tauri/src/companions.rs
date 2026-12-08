@@ -305,7 +305,7 @@ mod tests {
         let bytes = std::fs::read(path).unwrap();
         let i = check(&bytes).unwrap();
         assert!(!i.name.is_empty() && !i.version.is_empty());
-        let dir = std::env::temp_dir().join(format!("mimi-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("wm-test-{}", std::process::id()));
         let st = Store::new(&dir);
         let it = st.add("sample.vrm", &bytes).unwrap();
         assert_eq!(st.read(&it.id).unwrap().len(), bytes.len());

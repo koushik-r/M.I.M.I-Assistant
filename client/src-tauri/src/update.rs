@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-pub const REPO: &str = "koushik-r/M.I.M.I-Assistant";
+pub const REPO: &str = "koushik-r/Work-Management";
 pub const SETUP: &str = "WorkManagement-Setup.exe";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const MAX_BYTES: u64 = 300 * 1024 * 1024;
@@ -64,7 +64,7 @@ fn tag_ok(tag: &str) -> bool { !tag.is_empty() && tag.len() <= 40 && tag.bytes()
 pub fn fetch_installer(tag: &str) -> Result<PathBuf, String> {
     if !tag_ok(tag) { return Err("Invalid version".into()); }
     let base = format!("https://github.com/{REPO}/releases/download/{tag}");
-    let dir = std::env::temp_dir().join(format!("mimi-update-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wm-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (sums, exe) = (dir.join("SHA256SUMS"), dir.join(SETUP));
@@ -78,7 +78,7 @@ pub fn fetch_installer(tag: &str) -> Result<PathBuf, String> {
     Ok(exe)
 }
 
-/// Runs the installer silently (it restarts Mimi when done). The caller quits right after.
+/// Runs the installer silently (it restarts Work Management when done). The caller quits right after.
 pub fn run_installer(exe: &std::path::Path) -> Result<(), String> {
     let mut c = Command::new(exe);
     c.args(["/S", "/UPDATE", "/R"]);
@@ -92,7 +92,7 @@ mod tests {
     use super::*;
     #[test]
     fn hashes_like_sha256sum() {
-        let f = std::env::temp_dir().join(format!("mimi-hash-{}", std::process::id()));
+        let f = std::env::temp_dir().join(format!("wm-hash-{}", std::process::id()));
         std::fs::write(&f, b"abc").unwrap();
         assert_eq!(sha256(&f).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         let _ = std::fs::remove_file(&f);

@@ -173,6 +173,22 @@ impl Wm {
         }
     }
 
+    // ---------- the code graph (settings in graph.json, progress in graph_state.json, both in the data folder) ----------
+    pub fn graph_get(&self) -> Value {
+        let v = read_json(&self.dir().join("graph.json")).unwrap_or(json!({}));
+        json!({ "root": v["root"].as_str().unwrap_or(""), "method": if v["method"] == "claude" { "claude" } else { "command" },
+            "buildCommand": v["buildCommand"].as_str().unwrap_or(""), "updateCommand": v["updateCommand"].as_str().unwrap_or(""),
+            "targets": v["targets"].as_array().cloned().unwrap_or_default() })
+    }
+    pub fn graph_save(&self, v: &Value) -> Result<(), String> {
+        let clean = graph_validate(v)?;
+        let dir = self.dir();
+        fs::create_dir_all(&dir).map_err(|_| "Could not save the graph settings.".to_string())?;
+        let tmp = dir.join("graph.json.tmp");
+        fs::write(&tmp, clean.to_string()).and_then(|_| fs::rename(&tmp, dir.join("graph.json"))).map_err(|_| "Could not save the graph settings.".to_string())
+    }
+    pub fn graph_now(&self) { let _ = fs::write(self.dir().join("graph_now"), ""); }
+
     pub fn details(&self) -> Value {
         let mut d = match self.state() { Value::Object(m) => m, _ => Map::new() };
         let loop_state = read_json(&self.dir().join("loop_state.json")).unwrap_or(json!({}));
@@ -207,6 +223,7 @@ impl Wm {
             "needsInput": count("NeedsInput"), "skipped": count("Skipped"), "linked": cards.iter().filter(|c| handled(c)).count(), "total": cards.len() }));
         d.insert("adoUrl".into(), json!(q["ado_url"].as_str().unwrap_or("")));
         d.insert("pollMinutes".into(), q["poll_interval_minutes"].as_i64().map_or(Value::Null, |n| json!(n)));
+        d.insert("graph".into(), q["graph"].clone());
         d.insert("idleMinutes".into(), q["idle_timeout_minutes"].as_i64().map_or(Value::Null, |n| json!(n)));
         d.insert("workStates".into(), q.get("work_states").cloned().unwrap_or(json!([])));
         d.insert("fetchStates".into(), q.get("fetch_states").cloned().unwrap_or(json!([])));
@@ -340,6 +357,42 @@ fn countdown(ms: f64) -> String {
     let m = (ms / 60000.0).ceil() as i64;
     let h = m / 60;
     if h > 0 { format!("{h}h {:02}m", m % 60) } else { format!("{m}m") }
+}
+
+fn graph_validate(v: &Value) -> Result<Value, String> {
+    let root = folder(&v["root"], "Graph folder")?;
+    let method = if v["method"] == "claude" { "claude" } else { "command" };
+    let cmd = |k: &str, what: &str| -> Result<String, String> {
+        let s = v[k].as_str().unwrap_or("").trim().to_string();
+        if s.chars().count() > 300 || s.chars().any(|c| c.is_control() || matches!(c, '&' | '|' | ';' | '<' | '>' | '`')) {
+            return Err(format!("{what}: use plain words only (no & | ; < > or backticks); {{path}} stands for the folder"));
+        }
+        Ok(s)
+    };
+    let name = Regex::new(r"^[A-Za-z0-9][\w.\-]{0,79}$").unwrap();
+    let branch = Regex::new(r"^[A-Za-z0-9_][\w./\-]{0,199}$").unwrap();
+    let mut targets = vec![];
+    for t in v["targets"].as_array().cloned().unwrap_or_default() {
+        let (r, b) = (t["repo"].as_str().unwrap_or("").trim().to_string(), t["branch"].as_str().unwrap_or("").trim().to_string());
+        if r.is_empty() && b.is_empty() { continue; }
+        if !name.is_match(&r) || !branch.is_match(&b) || b.contains("..") || b.ends_with(".lock") || b.ends_with('/') { return Err("A repo or branch name is not valid".into()); }
+        if !targets.iter().any(|x: &Value| x["repo"] == r && x["branch"] == b) { targets.push(json!({ "repo": r, "branch": b })); }
+    }
+    if targets.len() > 40 { return Err("At most 40 repo and branch pairs".into()); }
+    Ok(json!({ "root": root, "method": method, "buildCommand": cmd("buildCommand", "First build command")?, "updateCommand": cmd("updateCommand", "Update command")?, "targets": targets }))
+}
+
+/// The branches of a repo (local ones and origin's), for the graph's branch list.
+pub fn repo_branches(path: &str) -> Vec<String> {
+    let p = Path::new(path);
+    if path.is_empty() || !p.join(".git").exists() { return vec![]; }
+    let mut c = Command::new("git");
+    c.args(["-C", path, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"]);
+    let Ok(o) = hide(&mut c).output() else { return vec![] };
+    let mut v: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().trim_start_matches("origin/").to_string())
+        .filter(|l| !l.is_empty() && l != "origin" && l != "HEAD").collect();
+    v.sort(); v.dedup(); v.truncate(500);
+    v
 }
 
 pub struct WmConfig {
@@ -626,7 +679,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("mimi-wm-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("wm-test-wm-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -671,6 +724,8 @@ mod tests {
         assert!(d.join("approve").join("7").exists() && d.join("approve").join("8.off").exists());
         assert!(wm.answer(&json!(5), "go ahead") && d.join("actions").join("5.answer").exists() && !wm.answer(&json!(5), "  "));
         assert!(wm.set_poll_minutes(&json!(15)) && !wm.set_poll_minutes(&json!(0)));
+        assert!(graph_validate(&json!({"root": "C:/g", "targets": [{"repo": "Api", "branch": "feature/x-1"}, {"repo": "Api", "branch": "feature/x-1"}]})).unwrap()["targets"].as_array().unwrap().len() == 1);
+        assert!(graph_validate(&json!({"updateCommand": "a && b"})).is_err() && graph_validate(&json!({"targets": [{"repo": "Api", "branch": "../x"}]})).is_err());
         assert!(wm.set_idle_minutes(&json!(0)) && wm.set_idle_minutes(&json!(90)) && !wm.set_idle_minutes(&json!(-1)));
         fs::write(d.join("queue_state.json"), r#"{"cards":[{"number":1,"state":"Queued","updated_at":"2026-01-01"},{"number":2,"state":"Running","updated_at":"2026-01-02"},{"number":3,"state":"Skipped","reason":"Already has a PR","updated_at":"2026-01-03"}],"fetch_states":["New"],"halted_at":null}"#).unwrap();
         let det = wm.details();

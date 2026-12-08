@@ -7,6 +7,7 @@ mod diagnose;
 mod doctor;
 mod events;
 mod gitops;
+mod graph;
 mod guard;
 mod postchecks;
 mod pullrequest;

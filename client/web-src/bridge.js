@@ -52,11 +52,12 @@
   const setMode = (mode) => invoke('work_manager_mode', { mode });
   const setPollMinutes = (m) => invoke('work_manager_pollminutes', { m });
   const setIdleMinutes = (m) => invoke('work_manager_idleminutes', { m });
+  const graph = { get: () => invoke('graph_get'), save: (g) => invoke('graph_save', { g }), now: () => invoke('graph_now'), branches: (path) => invoke('repo_branches', { path }) };
   const setCompanion = (on) => invoke('work_manager_companion', { on });
 
   window.workManager = {
     get: call('work_manager_get'),
-    setOn, setMode, setPollMinutes, setIdleMinutes, setCompanion, music,
+    setOn, setMode, setPollMinutes, setIdleMinutes, setCompanion, graph, music,
     copy: (text) => invoke('work_manager_copy', { text }),
     act: (number, kind) => invoke('work_manager_act', { number, kind }),
     pollNow: call('work_manager_pollnow'),
@@ -91,7 +92,7 @@
       save: (rows) => invoke('services_save', { rows }),
     },
     music: { languages: music.languages, search: music.search, add: music.add, remove: music.remove, clear: music.clear, play: music.play, cmd: music.cmd },
-    workManager: { setOn, setMode, setPollMinutes, setIdleMinutes, setCompanion },
+    workManager: { setOn, setMode, setPollMinutes, setIdleMinutes, setCompanion, graph },
   };
 
   window.uiPrefs = {

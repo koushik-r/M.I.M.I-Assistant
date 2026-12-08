@@ -179,6 +179,18 @@ pub fn work_manager_pollminutes(w: WebviewWindow, ctx: C, m: Value) -> bool { is
 #[tauri::command]
 pub fn work_manager_idleminutes(w: WebviewWindow, ctx: C, m: Value) -> bool { is_status(&w) && ctx.wm.set_idle_minutes(&m) }
 #[tauri::command]
+pub fn graph_get(w: WebviewWindow, ctx: C) -> Value { if is_status(&w) { ctx.wm.graph_get() } else { Value::Null } }
+#[tauri::command]
+pub fn graph_save(w: WebviewWindow, ctx: C, g: Value) -> Value {
+    if !is_status(&w) { return json!({ "ok": false, "error": NOPE }); }
+    match ctx.wm.graph_save(&g) { Ok(()) => json!({ "ok": true }), Err(e) => json!({ "ok": false, "error": e }) }
+}
+#[tauri::command]
+pub fn graph_now(w: WebviewWindow, ctx: C) { if is_status(&w) { ctx.wm.graph_now(); } }
+/// Branches of one of the Work Manager's repos (looked up by the path the Settings page already lists).
+#[tauri::command]
+pub async fn repo_branches(w: WebviewWindow, path: String) -> Vec<String> { if is_status(&w) { crate::wm::repo_branches(&path) } else { vec![] } }
+#[tauri::command]
 pub fn work_manager_pollnow(w: WebviewWindow, ctx: C) { if is_status(&w) { ctx.wm.poll_now(); } }
 #[tauri::command]
 pub fn work_manager_companion(w: WebviewWindow, ctx: C, on: bool) { if is_status(&w) { ctx.set_power(on); } }

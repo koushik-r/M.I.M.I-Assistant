@@ -52,7 +52,7 @@ function hide() {
 api.onOpen(show);
 api.onClose(hide);
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !layer.hidden) hide(); });
-const startTab = new URLSearchParams(location.search).get('settings');   // set when Mimi opens the window straight into Settings
+const startTab = new URLSearchParams(location.search).get('settings');   // set when the app opens the window straight into Settings
 
 /* ---------- General ---------- */
 function syncAssistant() {
@@ -93,14 +93,14 @@ $('updCheck').onclick = async () => {
 $('updInstall').onclick = async () => {
   const m = $('updMsg'); m.className = 'msg'; m.textContent = 'Downloading...';
   const r = await api.update.install();
-  if (r.ok) { m.className = 'msg ok'; m.textContent = 'Installing. Mimi will restart.'; }
+  if (r.ok) { m.className = 'msg ok'; m.textContent = 'Installing. Work Management will restart.'; }
   else { m.className = r.cancelled ? 'msg' : 'msg err'; m.textContent = r.cancelled ? '' : r.error; }
 };
 $('swUpdates').onclick = async () => { const r = await api.save({ ...data.config, checkUpdates: data.config.checkUpdates === false }); if (!r.ok) $('updMsg').textContent = r.error; await load(); };
 $('delData').onclick = async () => {
   const m = $('delMsg'); m.className = 'msg'; m.textContent = '';
   const r = await api.deleteData($('delWork').checked);
-  if (r && r.ok) { m.className = 'msg ok'; m.textContent = 'Deleted. Closing Mimi...'; }
+  if (r && r.ok) { m.className = 'msg ok'; m.textContent = 'Deleted. Closing Work Management...'; }
   else if (r && !r.cancelled) { m.className = 'msg err'; m.textContent = (r && r.error) || 'Could not delete'; }
 };
 $('saveGeneral').onclick = async () => {
@@ -425,13 +425,68 @@ $('usrSave').onclick = async () => {
   if (r.ok) await load();
 };
 
+/* ---------- Code graph: where the graph is written, how it is built, and which repo + branch pairs it covers ---------- */
+const gapi = window.workManager.graph;
+let gcfg = null, gDirty = false;
+const gBranches = new Map();                 // repo path -> branch names
+const gMsg = (t, c = 'ok') => { $('g_msg').className = 'msg ' + c; $('g_msg').textContent = t; };
+const gTouch = () => { gDirty = true; };
+function gRepos() { return ((data && data.services && data.services.rows) || []).filter((r) => r.path && r.enabled !== false); }
+async function gLoadBranches(path) {
+  if (!path || gBranches.has(path)) return;
+  gBranches.set(path, await gapi.branches(path).catch(() => []));
+  drawGraph();
+}
+function drawGraph() {
+  if (!gcfg) return;
+  $('g_root').value = gcfg.root; $('g_build').value = gcfg.buildCommand; $('g_update').value = gcfg.updateCommand;
+  for (const b of $('g_method').querySelectorAll('button')) b.className = b.dataset.v === gcfg.method ? 'sel' : '';
+  $('g_buildRow').hidden = $('g_updRow').hidden = gcfg.method === 'claude';
+  const box = $('g_targets'); box.replaceChildren();
+  const repos = gRepos();
+  gcfg.targets.forEach((t, i) => {
+    const row = el('div', 'set');
+    row.append(el('div', 'txt'));
+    const rs = el('select', 'field'); rs.append(Object.assign(el('option'), { value: '', textContent: 'Repo' }));
+    for (const r of repos) rs.append(Object.assign(el('option'), { value: r.name, textContent: r.name }));
+    rs.value = t.repo;
+    const path = (repos.find((r) => r.name === t.repo) || {}).path || '';
+    if (path) gLoadBranches(path);
+    const bs = el('select', 'field'); bs.append(Object.assign(el('option'), { value: '', textContent: 'Branch' }));
+    const names = [...new Set([...(gBranches.get(path) || []), ...(t.branch ? [t.branch] : [])])];
+    for (const n of names) bs.append(Object.assign(el('option'), { value: n, textContent: n }));
+    bs.value = t.branch;
+    rs.onchange = () => { t.repo = rs.value; t.branch = ''; gTouch(); drawGraph(); };
+    bs.onchange = () => { t.branch = bs.value; gTouch(); };
+    const rm = el('button', 'ghost', '✕'); rm.title = 'Remove'; rm.onclick = () => { gcfg.targets.splice(i, 1); gTouch(); drawGraph(); };
+    row.append(rs, bs, rm); box.append(row);
+  });
+  if (!gcfg.targets.length) box.append(el('div', 'empty', 'No repo and branch added yet.'));
+}
+function renderGraph() {
+  if (gDirty || !data) return;
+  gapi.get().then((g) => { if (g && !gDirty) { gcfg = { root: g.root, method: g.method, buildCommand: g.buildCommand || 'graphify extract {path} --code-only', updateCommand: g.updateCommand || 'graphify update {path}', targets: (g.targets || []).map((t) => ({ ...t })) }; drawGraph(); } });
+}
+$('g_root').oninput = () => { if (gcfg) { gcfg.root = $('g_root').value; gTouch(); } };
+$('g_build').oninput = () => { if (gcfg) { gcfg.buildCommand = $('g_build').value; gTouch(); } };
+$('g_update').oninput = () => { if (gcfg) { gcfg.updateCommand = $('g_update').value; gTouch(); } };
+$('g_browse').onclick = async () => { const f = await api.folder('Pick the folder for the code graphs'); if (f && gcfg) { gcfg.root = f; gTouch(); drawGraph(); } };
+for (const b of $('g_method').querySelectorAll('button')) b.onclick = () => { if (gcfg) { gcfg.method = b.dataset.v; gTouch(); drawGraph(); } };
+$('g_add').onclick = () => { if (gcfg) { gcfg.targets.push({ repo: '', branch: '' }); gTouch(); drawGraph(); } };
+$('g_save').onclick = async () => {
+  if (!gcfg) return;
+  const r = await gapi.save({ ...gcfg, targets: gcfg.targets.filter((t) => t.repo && t.branch) });
+  if (!r.ok) { gMsg(r.error, 'err'); return; }
+  gDirty = false; gMsg('Saved.'); renderGraph(); setTimeout(() => gMsg(''), 2500);
+};
+
 /* ---------- loading ---------- */
 async function load() {
   if (layer.hidden) return;
   try { data = await api.get(); } catch { return; }
   if (!data) return;
   if (!formFilled) fillGeneral();
-  renderPrefs(); renderUpdate(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderMusic(); renderDev();
+  renderPrefs(); renderUpdate(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderGraph(); renderMusic(); renderDev();
 }
 api.onChange(load);
 setInterval(load, 4000);   // Work Manager state lives in files; music and prefs also push changes (load() does nothing while the layer is closed)

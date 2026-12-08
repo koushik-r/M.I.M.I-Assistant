@@ -195,7 +195,7 @@ fn main() {
             cmds::music_volume, cmds::settings_open, cmds::settings_close, cmds::settings_get, cmds::settings_save, cmds::settings_pref,
             cmds::settings_folder, cmds::services_pick, cmds::services_save, cmds::repos_scan, cmds::wm_save, cmds::wm_pat, cmds::wm_start,
             cmds::wm_stop, cmds::wm_restart, cmds::az_login, cmds::az_status, cmds::ui_get, cmds::ui_set, cmds::work_manager_get,
-            cmds::work_manager_pollminutes, cmds::work_manager_idleminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
+            cmds::graph_get, cmds::graph_save, cmds::graph_now, cmds::repo_branches, cmds::work_manager_pollminutes, cmds::work_manager_idleminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
             cmds::work_manager_answer, cmds::music_get, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
             cmds::session_get, cmds::sign_in, cmds::create_account, cmds::sign_out, cmds::user_save, cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,

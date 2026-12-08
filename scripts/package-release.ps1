@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Path $out | Out-Null
 
 & (Join-Path $root 'server\build-release.ps1')
 if ($LASTEXITCODE) { throw 'Server build failed' }
-if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:USERPROFILE 'mimi-tauri-target' }
+if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:USERPROFILE 'wm-tauri-target' }
 Push-Location (Join-Path $root 'client')
 try { npm ci; if ($LASTEXITCODE) { throw 'npm ci failed' }; npm run app:build; if ($LASTEXITCODE) { throw 'tauri build failed' } } finally { Pop-Location }
 

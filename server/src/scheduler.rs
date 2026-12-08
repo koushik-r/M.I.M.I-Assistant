@@ -263,6 +263,7 @@ pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dy
             break;
         }
         consume_approvals(cfg, queue);
+        if crate::graph::is_busy() { break; }   // the graph is updating; cards start again when it is done
         let Some(row) = queue.next_queued(get_mode(cfg) == "manual", &cfg.work_states)? else { break };
         match check(row.number) {
             Some(Err(e)) => {
@@ -350,6 +351,7 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
         consume_actions(&cfg, queue);
         consume_approvals(&cfg, queue);
         close_idle(&cfg, queue);
+        crate::graph::tick(&cfg, queue);
         if switch_is_on(&cfg) {
             if epoch_secs() >= next_poll {
                 next_poll = epoch_secs() + get_poll_minutes(&cfg) as f64 * 60.0;
