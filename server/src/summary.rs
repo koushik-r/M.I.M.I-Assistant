@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn status_text(s: &str) -> &str {
-    if s == "NeedsInput" { "Needs your input" } else { s }
+    match s { "NeedsInput" => "Needs your input", "Done" => "Completed", other => other }
 }
 
 pub struct SummaryWriter {
@@ -55,6 +55,12 @@ impl SummaryWriter {
 
     fn ts() -> String {
         Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+    }
+
+    /// One line in the log for something you did to a card (Start, Stop, Remove), so the file shows what happened and when.
+    pub fn action(&self, number: i64, what: &str) {
+        let _ = self.append(&format!("[{}] Card {number}: {what}
+", Self::ts()));
     }
 
     pub fn run_started(&mut self) {

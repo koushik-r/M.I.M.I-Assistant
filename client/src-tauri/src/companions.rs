@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn real_model_if_provided() {
-        let Ok(path) = std::env::var("MIMI_TEST_VRM") else { return };
+        let Ok(path) = std::env::var("WORKMGMT_TEST_VRM") else { return };
         let bytes = std::fs::read(path).unwrap();
         let i = check(&bytes).unwrap();
         assert!(!i.name.is_empty() && !i.version.is_empty());

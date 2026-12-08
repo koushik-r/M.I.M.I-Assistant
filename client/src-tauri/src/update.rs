@@ -5,7 +5,7 @@ use std::process::Command;
 use std::time::Duration;
 
 pub const REPO: &str = "koushik-r/M.I.M.I-Assistant";
-pub const SETUP: &str = "Mimi-Setup.exe";
+pub const SETUP: &str = "WorkManagement-Setup.exe";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const MAX_BYTES: u64 = 300 * 1024 * 1024;
 
@@ -22,7 +22,7 @@ pub fn newer(latest: &str, current: &str) -> bool {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(600)).user_agent("Mimi-updater").build()
+    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(600)).user_agent("WorkManagement-updater").build()
 }
 
 /// The newest published release, if it is newer than this build and has the installer attached.
@@ -37,7 +37,7 @@ pub fn check() -> Result<Option<Value>, String> {
     let tag = rel["tag_name"].as_str().unwrap_or("");
     let has_setup = rel["assets"].as_array().map_or(false, |a| a.iter().any(|x| x["name"] == SETUP));
     if !newer(tag, CURRENT) || !has_setup { return Ok(None); }
-    let notes: String = rel["body"].as_str().unwrap_or("").chars().take(600).collect();
+    let notes: String = rel["body"].as_str().unwrap_or("").chars().take(2000).collect();
     Ok(Some(json!({ "version": tag.trim_start_matches(['v', 'V']), "tag": tag, "page": rel["html_url"], "notes": notes })))
 }
 

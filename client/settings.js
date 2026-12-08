@@ -1,6 +1,14 @@
 const $ = (id) => document.getElementById(id);
 const api = window.settings;
 const TABS = ['general', 'workManager', 'music', 'companion'];
+const SUMMARY_PRESETS = [
+  ['summary.txt', 'summary.txt (one file, default)'],
+  ['{dd}-{MM}-{yyyy}.txt', 'DD-MM-YYYY.txt (one per day)'],
+  ['{yyyy}-{MM}-{dd}.txt', 'YYYY-MM-DD.txt (one per day)'],
+  ['{yyyy}-{MM}.txt', 'YYYY-MM.txt (one per month)'],
+  ['{project}.txt', '<project>.txt'],
+  ['{user}-{yyyy}-{MM}.txt', '<user>-YYYY-MM.txt'],
+];
 const PRESETS = [5, 15, 30, 60, 120, 180, 300, 480, 720, 1440];
 const presetLabel = (m) => (m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
 const FIELDS = ['name', 'hotkey', 'startState', 'backendKind', 'backendUrl', 'backendModel', 'backendTokenEnv', 'eventsFile', 'port'];
@@ -14,6 +22,9 @@ function el(tag, cls, text) {
   return e;
 }
 
+$('d_summaryPreset').replaceChildren(...SUMMARY_PRESETS.map(([v, l]) => Object.assign(el('option'), { value: v, textContent: l })), Object.assign(el('option'), { value: '', textContent: 'Custom…' }));
+$('d_summaryPreset').onchange = () => { if ($('d_summaryPreset').value) { $('d_summaryName').value = $('d_summaryPreset').value; wmDirty = true; } };
+$('d_summaryName').addEventListener('input', () => { $('d_summaryPreset').value = SUMMARY_PRESETS.some((p) => p[0] === $('d_summaryName').value) ? $('d_summaryName').value : ''; });
 $('pollSel').replaceChildren(...PRESETS.map((m) => Object.assign(el('option'), { value: m, textContent: presetLabel(m) })),
   Object.assign(el('option'), { value: '', textContent: 'Custom' }));
 
@@ -29,7 +40,7 @@ const layer = $('settingsLayer');
 function show(name) {
   formFilled = false;                                   // refill the form from saved values on every open
   layer.hidden = false;
-  tab(TABS.includes(name) ? name : 'general');
+  tab(TABS.includes(name) && !((name === 'music' || name === 'companion') && !(data && data.devMode)) ? name : 'general');
   layer.scrollTop = 0;
   load();
 }
@@ -48,16 +59,13 @@ function syncAssistant() {
   const local = $('backendKind').value === 'local';
   $('modelRow').hidden = !local; $('tokenRow').hidden = local;
   $('backendUrl').placeholder = local ? LOCAL_URL : 'https://…';
-  $('urlHelp').textContent = local
-    ? 'The model server on this computer. Empty uses Ollama (' + LOCAL_URL + '). LM Studio: http://localhost:1234/v1/chat/completions. Only this computer is allowed, so her chat never leaves it.'
-    : 'Her chat brain. Empty uses a few built-in offline replies.';
-  $('kindHelp').textContent = local ? 'Runs on your computer through an OpenAI-compatible server (Ollama, LM Studio). No API key needed.' : 'Her own JSON protocol, or a model running on this computer.';
+  $('urlHelp').textContent = ''; $('kindHelp').textContent = '';   // how to set these up is in the Guide
 }
 $('backendKind').addEventListener('change', syncAssistant);
 function fillGeneral() {
   for (const k of FIELDS) $(k).value = data.config[k] ?? (k === 'backendKind' ? 'custom' : '');
   syncAssistant();
-  $('file').textContent = data.configFile || '%APPDATA%\\Mimi\\config.json';
+  $('file').textContent = data.configFile || '%APPDATA%\\WorkManagement\\config.json';
   formFilled = true;
 }
 function renderPrefs() {
@@ -69,7 +77,8 @@ $('roam').onchange = async () => { await api.pref('roam', $('roam').value); load
 function renderUpdate() {
   $('ver').textContent = 'v' + data.update.current;
   const u = data.update.available;
-  $('updText').textContent = u ? `Version ${u.version} is available.` : 'Checks GitHub for new releases.';
+  $('updText').textContent = u ? `Version ${u.version} is available.` : '';
+  $('updNotes').hidden = !(u && u.notes); $('updNotes').textContent = u && u.notes ? u.notes : '';
   $('updInstall').hidden = !u;
   $('updInstall').textContent = u ? `Install ${u.version}` : 'Install';
   $('swUpdates').className = 'sw' + (data.config.checkUpdates !== false ? ' on' : '');
@@ -116,16 +125,20 @@ function renderWorkManager() {
   if (!s) return;
   const manual = s.mode === 'manual';
   $('mAuto').className = manual ? '' : 'sel'; $('mManual').className = manual ? 'sel' : '';
-  $('modeHelp').textContent = manual ? 'Manual: only cards you choose with "Work on this" are worked on.' : 'Auto: every queued card is worked on, Story first, then Bug, Defect, Issue.';
+  $('modeHelp').textContent = manual ? 'Manual (default): only cards you press Start on are worked on.' : 'Auto: every queued card is worked on, Story first, then Bug, Defect, Issue.';
   $('swWm').className = 'sw' + (s.on ? ' on' : ''); $('swWm').disabled = !s.running;
   $('swComp').className = 'sw' + (s.companionOn ? ' on' : ''); $('swComp2').className = 'sw' + (s.companionOn ? ' on' : '');
   if (s.pollMinutes && document.activeElement !== $('pollNum') && document.activeElement !== $('pollSel')) {
     $('pollNum').value = s.pollMinutes;
     $('pollSel').value = PRESETS.includes(s.pollMinutes) ? String(s.pollMinutes) : '';
   }
+  if (Number.isFinite(s.idleMinutes) && document.activeElement !== $('idleNum') && document.activeElement !== $('idleUnit')) {
+    const m = s.idleMinutes, unit = m === 0 ? 0 : m % 1440 === 0 ? 1440 : m % 60 === 0 ? 60 : 1;
+    $('idleUnit').value = String(unit); $('idleNum').value = unit ? m / unit : ''; $('idleNum').disabled = unit === 0;
+  }
   const info = $('info'); info.replaceChildren();
   for (const [k, v] of [['Azure DevOps project', s.adoUrl || '-'], ['Fetched states', (s.fetchStates || []).join(', ') || '-'],
-    ['Worked on', (s.workStates || []).join(', ') || '-'], ['Poll interval', s.pollMinutes ? s.pollMinutes + ' minutes' : '-'],
+    ['Worked on', (s.workStates || []).join(', ') || '-'], ['Refresh interval', s.pollMinutes ? s.pollMinutes + ' minutes' : '-'], ['End idle sessions after', s.idleMinutes === 0 ? 'never' : Number.isFinite(s.idleMinutes) ? s.idleMinutes + ' minutes' : '-'],
     ['When a card needs you', s.onBlock === 'halt' ? 'stop the whole queue' : 'wait for you, others carry on'],
     ['Error log (detailed)', s.errorLog || '-']]) info.append(el('span', 'k', k), el('span', '', v));
 }
@@ -134,6 +147,13 @@ $('mManual').onclick = async () => { await api.workManager.setMode('manual'); lo
 $('swWm').onclick = async () => { if (data?.workManager) { await api.workManager.setOn(!data.workManager.on); load(); } };
 const toggleCompanion = async () => { if (data?.workManager) { await api.workManager.setCompanion(!data.workManager.companionOn); setTimeout(load, 300); } };
 $('swComp').onclick = toggleCompanion; $('swComp2').onclick = toggleCompanion;
+$('idleUnit').onchange = () => { $('idleNum').disabled = $('idleUnit').value === '0'; if ($('idleNum').disabled) $('idleNum').value = ''; else if (!$('idleNum').value) $('idleNum').value = 1; };
+$('idleSave').onclick = async () => {
+  const unit = Number($('idleUnit').value), n = unit === 0 ? 0 : Number($('idleNum').value) * unit;
+  const ok = Number.isInteger(n) && n >= 0 && n <= 525600 && (unit === 0 || n >= 1) && await api.workManager.setIdleMinutes(n);
+  $('idleSave').textContent = ok ? 'Saved' : 'Enter 1 min - 365 days';
+  setTimeout(() => { $('idleSave').textContent = 'Save'; load(); }, 1500);
+};
 $('pollSel').onchange = () => { if ($('pollSel').value) $('pollNum').value = $('pollSel').value; };
 $('pollSave').onclick = async () => {
   const ok = await api.workManager.setPollMinutes(Number($('pollNum').value));
@@ -143,7 +163,7 @@ $('pollSave').onclick = async () => {
 
 /* ---------- Work Manager settings: Azure DevOps sign-in, folders, work items ---------- */
 const DF = { orgUrl: 'd_orgUrl', project: 'd_project', reposDir: 'd_reposDir', dataDir: 'd_dataDir', workItemTypes: 'd_workItemTypes', states: 'd_states',
-  workStates: 'd_workStates', environmentField: 'd_environmentField', onBlock: 'd_onBlock', cardTimeout: 'd_cardTimeout' };
+  workStates: 'd_workStates', environmentField: 'd_environmentField', onBlock: 'd_onBlock', cardTimeout: 'd_cardTimeout', summaryName: 'd_summaryName', summaryDir: 'd_summaryDir' };
 const LISTS = ['workItemTypes', 'states', 'workStates'];
 let wmDirty = false, dAuth = 'pat', dPr = false;
 const dmsg = (text, cls = 'ok') => { $('dMsg').className = 'msg ' + cls; $('dMsg').textContent = text; };
@@ -151,6 +171,7 @@ function fillWm() {
   const v = data.wmConfig.values;
   for (const [k, id] of Object.entries(DF)) $(id).value = LISTS.includes(k) ? (v[k] || []).join(', ') : (v[k] ?? '');
   dAuth = v.auth; dPr = !!v.openPr; renderPr();
+  $('d_summaryPreset').value = SUMMARY_PRESETS.some((p) => p[0] === $('d_summaryName').value) ? $('d_summaryName').value : '';
 }
 const wmValues = () => ({ auth: dAuth, openPr: dPr, pollMinutes: data.wmConfig.values.pollMinutes, ...Object.fromEntries(Object.entries(DF).map(([k, id]) => [k, $(id).value])) });
 for (const id of Object.values(DF)) { $(id).addEventListener('input', () => { wmDirty = true; }); $(id).addEventListener('change', () => { wmDirty = true; }); }
@@ -167,7 +188,6 @@ function renderRun() {
   $('runHelp').textContent = runNote || (!program ? 'The Work Manager program was not found. Build it with "npm run build:work-manager", then reopen Settings.'
     : running ? `Running (${program}).` : `Not running. Uses ${program}.`);
   $('runStart').disabled = !program || running; $('runRestart').disabled = !program; $('runStop').disabled = !running;
-  $('swAuto').className = 'sw' + (data.config.autoStartWorkManager !== false ? ' on' : '');
 }
 async function runAction(name) {
   for (const id of ['runStart', 'runRestart', 'runStop']) $(id).disabled = true;
@@ -179,13 +199,12 @@ async function runAction(name) {
 $('runStart').onclick = () => runAction('start');
 $('runRestart').onclick = () => runAction('restart');
 $('runStop').onclick = () => runAction('stop');
-$('swAuto').onclick = async () => { const r = await api.save({ ...data.config, autoStartWorkManager: data.config.autoStartWorkManager === false }); if (!r.ok) dmsg(r.error, 'err'); await load(); };
 function renderWorkManagerConfig() {
   const d = data.wmConfig;
   $('dFile').textContent = d.file;
   if (!wmDirty) fillWm();
   authRows();
-  $('patHelp').textContent = d.patSet ? 'A token is saved for your Windows user. Paste a new one to replace it.' : 'Read-only only: create it with just Work Items (Read). It is checked before it is saved, and a token that can write is refused. Kept only in your Windows user settings, never in a file.';
+  $('patHelp').textContent = d.patSet ? 'Token saved.' : '';
   $('patClear').disabled = !d.patSet;
   const b = $('wmStatus'), run = data.wmRun.running;
   b.hidden = false;
@@ -195,12 +214,13 @@ function renderWorkManagerConfig() {
   renderRun();
 }
 $('d_reposBrowse').onclick = async () => { const f = await api.folder('Pick the folder that holds your repos'); if (f) { $('d_reposDir').value = f; wmDirty = true; } };
+$('d_summaryBrowse').onclick = async () => { const f = await api.folder('Pick the summary folder'); if (f) { $('d_summaryDir').value = f; wmDirty = true; } };
 $('d_dataBrowse').onclick = async () => { const f = await api.folder('Pick the Work Manager data folder'); if (f) { $('d_dataDir').value = f; wmDirty = true; } };
 $('dSave').onclick = async () => {
   const r = await api.workManagerConfig.save(wmValues());
   if (!r.ok) { dmsg(r.error, 'err'); return; }
   wmDirty = false;
-  let text = !r.changed ? 'Nothing changed.' : r.restartApp ? 'Saved. Restart Mimi and the Work Manager to apply the new data folder.' : 'Saved. Press Restart to apply it.', cls = r.changed ? 'warn' : 'ok';
+  let text = !r.changed ? 'Nothing changed.' : r.restartApp ? 'Saved. Restart the app and the Work Manager to apply the new data folder.' : 'Saved. Press Restart to apply it.', cls = r.changed ? 'warn' : 'ok';
   if (svcDirty) {
     const sr = await api.services.save(svcRows.map(({ name, kind, path, enabled }) => ({ name, kind, path, enabled })));
     if (!sr.ok) { dmsg(`Settings saved, but the repos were not: ${sr.error}`, 'err'); await load(); return; }
@@ -225,14 +245,14 @@ $('patClear').onclick = async () => {
 };
 $('azLogin').onclick = async () => {
   await api.workManagerConfig.azLogin();
-  $('azHelp').textContent = 'A terminal opened. Finish signing in there (browser or code), then press Check.';
+  $('azHelp').textContent = 'Terminal opened.';
 };
 $('azCheck').onclick = async () => {
   $('azHelp').textContent = 'Checking…';
   const s = await api.workManagerConfig.azStatus();
   $('azHelp').textContent = s.signedIn ? `Signed in as ${s.user}${s.tenant ? ' (' + s.tenant + ')' : ''}.`
-    : !s.installed ? 'The Azure CLI was not found. Install it from learn.microsoft.com/cli/azure/install-azure-cli, then press Sign in.'
-    : 'Not signed in yet. Press Sign in, finish in the terminal, then Check.';
+    : !s.installed ? 'Azure CLI not found.'
+    : 'Not signed in.';
 };
 
 /* ---------- Services (one block per repo the Work Manager works in) ---------- */
@@ -373,13 +393,45 @@ function renderMusic() {
   if (document.activeElement !== $('ytKey')) $('ytKey').value = data.config.youtubeApiKey || '';
 }
 
+/* ---------- Sign-in: the built-in developer pair unlocks Developer mode, the user account is the normal view ---------- */
+function renderDev() {
+  const on = !!data.devMode, role = data.role || 'none', ok = data.devConfigured !== false;
+  for (const e of document.querySelectorAll('[data-dev]')) e.hidden = !on;
+  $('devForm').hidden = role !== 'none';
+  $('acctOut').hidden = role === 'none';
+  $('acctTitle').textContent = role === 'none' ? 'Sign in' : 'Signed in';
+  $('acctHelp').textContent = !ok ? 'Sign-in is not set up in this build.' : role === 'none' ? 'Sign in to unlock features.' : role === 'dev' ? 'Extra features are unlocked.' : 'You are signed in.';
+  if (role === 'dev' && document.activeElement !== $('usrName') && document.activeElement !== $('usrPw')) {
+    $('usrName').value = data.userName || '';
+    $('userHelp').textContent = data.userName ? 'The one user on this computer. Change the name or set a new password.' : 'No user yet. Create the one user for this computer.';
+  }
+  if (!on && (!$('music').hidden || !$('companion').hidden)) tab('general');
+}
+const devMsg = (t, c = 'ok') => { $('devMsg').className = 'msg ' + c; $('devMsg').textContent = t; };
+async function signIn() {
+  const r = await api.session.signIn($('devId').value, $('devPw').value);
+  $('devPw').value = '';
+  if (!r.ok) { devMsg(r.error, 'err'); return; }
+  $('devId').value = ''; devMsg('Signed in.'); await load();
+}
+$('devUnlock').onclick = signIn;
+$('devPw').onkeydown = (e) => { if (e.key === 'Enter') signIn(); };
+$('devId').onkeydown = (e) => { if (e.key === 'Enter') $('devPw').focus(); };
+$('acctOut').onclick = async () => { await api.session.signOut(); hide(); if (window.openGate) window.openGate(); };   // close Settings and show the sign-in screen
+$('usrSave').onclick = async () => {
+  const r = await api.session.saveUser($('usrName').value, $('usrPw').value);
+  $('usrPw').value = '';
+  devMsg(r.ok ? 'User account saved.' : r.error, r.ok ? 'ok' : 'err');
+  if (r.ok) await load();
+};
+
 /* ---------- loading ---------- */
 async function load() {
   if (layer.hidden) return;
   try { data = await api.get(); } catch { return; }
   if (!data) return;
   if (!formFilled) fillGeneral();
-  renderPrefs(); renderUpdate(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderMusic();
+  renderPrefs(); renderUpdate(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderMusic(); renderDev();
 }
 api.onChange(load);
 setInterval(load, 4000);   // Work Manager state lives in files; music and prefs also push changes (load() does nothing while the layer is closed)

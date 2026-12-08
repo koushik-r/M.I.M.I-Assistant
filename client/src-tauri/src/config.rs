@@ -38,7 +38,7 @@ pub fn is_loopback_url(url: &str) -> bool {
 impl Default for Config {
     fn default() -> Self {
         Config { name: "Mimi".into(), start_state: "last".into(), hotkey: "Control+I".into(), port: 47800, backend_url: String::new(),
-            backend_token_env: "COMPANION_BACKEND_TOKEN".into(), backend_kind: "custom".into(), backend_model: String::new(), events_file: String::new(), youtube_api_key: String::new(),
+            backend_token_env: "WORKMGMT_COMPANION_TOKEN".into(), backend_kind: "custom".into(), backend_model: String::new(), events_file: String::new(), youtube_api_key: String::new(),
             auto_start_work_manager: true, check_updates: true, file: PathBuf::new() }
     }
 }

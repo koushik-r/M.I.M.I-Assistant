@@ -518,25 +518,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "mimi-work-manager"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "chrono",
- "clap",
- "libc",
- "regex",
- "serde_json",
- "serde_yaml",
- "ureq",
- "uuid",
- "which",
- "windows-sys 0.59.0",
- "winreg",
-]
-
-[[package]]
 name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1263,6 +1244,25 @@ name = "winsafe"
 version = "0.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
+
+[[package]]
+name = "work-manager"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "chrono",
+ "clap",
+ "libc",
+ "regex",
+ "serde_json",
+ "serde_yaml",
+ "ureq",
+ "uuid",
+ "which",
+ "windows-sys 0.59.0",
+ "winreg",
+]
 
 [[package]]
 name = "writeable"

@@ -1,3 +1,4 @@
+mod activity;
 mod azauth;
 mod claude;
 mod companion;
@@ -27,7 +28,7 @@ use std::process::ExitCode;
 use summary::SummaryWriter;
 
 #[derive(Parser)]
-#[command(name = "mimi-work-manager", version, about = "Mimi's Azure DevOps card Work Manager")]
+#[command(name = "work-manager", version, about = "Work Management: Azure DevOps card Work Manager")]
 struct Cli {
     #[arg(long)]
     config: Option<String>,
@@ -73,7 +74,7 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("config error: {e}");
             util::report_error(&config::guess_data_dir(), "Work Manager could not start (config error)",
-                &format!("{e:#}\n\nFix it in Mimi: Settings > Work Manager (Azure DevOps, folders, repos), then press Start.\nConfig file: {}", config::user_config_path().display()));
+                &format!("{e:#}\n\nFix it in Work Management: Settings > Work Manager (Azure DevOps, folders, repos), then press Start.\nConfig file: {}", config::user_config_path().display()));
             return ExitCode::from(2);
         }
     };
@@ -275,7 +276,7 @@ fn queue_cmd(cfg: &Config, action: &str, number: Option<i64>) -> anyhow::Result<
                 println!("HALTED at card {} ({}): {}", b.number, b.state, why);
                 let (label, hint) = diagnose::explain(&b.state, b.reason.as_deref().unwrap_or(""), b.summary.as_deref().unwrap_or(""), &b.needs);
                 let next = if hint.is_empty() { String::new() } else {
-                    format!("\n  next step: {} (Mimi buttons, or `queue retry|skip {}`)", hint.replace("<n>", &b.number.to_string()), b.number)
+                    format!("\n  next step: {} (the buttons in the app, or `queue retry|skip {}`)", hint.replace("<n>", &b.number.to_string()), b.number)
                 };
                 println!("  waiting for: {label}{next}");
             }

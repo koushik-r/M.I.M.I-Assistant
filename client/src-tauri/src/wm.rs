@@ -6,8 +6,9 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const EXE: &str = "mimi-work-manager.exe";
-pub const PAT_VAR: &str = "MIMI_ADO_PAT";
+pub const EXE: &str = "work-manager.exe";
+pub const PAT_VAR: &str = "WORKMGMT_ADO_PAT";
+const OLD_PAT_VAR: &str = "MIMI_ADO_PAT";   // tokens saved before the rename keep working
 const NO_WINDOW: u32 = 0x0800_0000;
 
 #[cfg(windows)]
@@ -46,10 +47,20 @@ fn write_atomic(f: &Path, text: &str) -> std::io::Result<()> {
     fs::rename(&tmp, f)
 }
 
-pub fn default_data_dir() -> PathBuf {
-    let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("AppData").join("Local"));
-    base.join("Mimi").join("data")
+/// "WorkManagement" under `base`, unless only the folder from before the rename ("Mimi") exists.
+pub fn app_folder(base: &Path) -> PathBuf {
+    let (new, old) = (base.join("WorkManagement"), base.join("Mimi"));
+    if !new.exists() && old.exists() { old } else { new }
 }
+
+fn local_base() -> PathBuf {
+    std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("AppData").join("Local"))
+}
+
+pub fn default_data_dir() -> PathBuf { app_folder(&local_base()).join("data") }
+
+/// The variable that holds the token: the new name, or the old one if that is the only one this user has.
+pub fn pat_var() -> &'static str { if !userenv::exists(PAT_VAR) && userenv::exists(OLD_PAT_VAR) { OLD_PAT_VAR } else { PAT_VAR } }
 
 /// The user's own environment variables (HKCU\Environment), edited through the registry API directly.
 #[cfg(windows)]
@@ -118,7 +129,7 @@ impl Wm {
 
     pub fn mode(&self) -> &'static str {
         if let Ok(v) = fs::read_to_string(self.dir().join("mode.txt")) { match v.trim() { "auto" => return "auto", "manual" => return "manual", _ => {} } }
-        if read_json(&self.dir().join("queue_state.json")).map_or(false, |s| s["mode"] == "manual") { "manual" } else { "auto" }
+        if read_json(&self.dir().join("queue_state.json")).map_or(false, |s| s["mode"] == "auto") { "auto" } else { "manual" }   // manual unless you chose Auto
     }
     pub fn set_mode(&self, mode: &str) { if mode == "auto" || mode == "manual" { let _ = fs::write(self.dir().join("mode.txt"), format!("{mode}\n")); } }
 
@@ -149,6 +160,15 @@ impl Wm {
     pub fn set_poll_minutes(&self, m: &Value) -> bool {
         match m.as_i64().or_else(|| m.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)) {
             Some(n) if (1..=1440).contains(&n) => fs::write(self.dir().join("poll_minutes.txt"), format!("{n}\n")).is_ok(),
+            _ => false,
+        }
+    }
+
+    /// Minutes a waiting card keeps its session open (0 = never close it).
+    pub fn set_idle_minutes(&self, m: &Value) -> bool {
+        match m.as_i64().or_else(|| m.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)) {
+            Some(n) if (0..=525_600).contains(&n) => fs::write(self.dir().join("idle_timeout.txt"), format!("{n}
+")).is_ok(),
             _ => false,
         }
     }
@@ -187,6 +207,7 @@ impl Wm {
             "needsInput": count("NeedsInput"), "skipped": count("Skipped"), "linked": cards.iter().filter(|c| handled(c)).count(), "total": cards.len() }));
         d.insert("adoUrl".into(), json!(q["ado_url"].as_str().unwrap_or("")));
         d.insert("pollMinutes".into(), q["poll_interval_minutes"].as_i64().map_or(Value::Null, |n| json!(n)));
+        d.insert("idleMinutes".into(), q["idle_timeout_minutes"].as_i64().map_or(Value::Null, |n| json!(n)));
         d.insert("workStates".into(), q.get("work_states").cloned().unwrap_or(json!([])));
         d.insert("fetchStates".into(), q.get("fetch_states").cloned().unwrap_or(json!([])));
         d.insert("onBlock".into(), json!(q["on_block"].as_str().unwrap_or("")));
@@ -200,20 +221,20 @@ impl Wm {
 
     pub fn menu_label(&self) -> (String, bool, bool) {
         let s = self.state();
-        if s["running"] != true { return ("Work Manager: not running (open Mimi)".into(), false, false); }
+        if s["running"] != true { return ("Work Manager: not running (open Work Management)".into(), false, false); }
         let on = s["on"] == true;
         let mut label = "Work Manager".to_string();
         if !on { label.push_str(" (off)"); }
         else if s["working"] == true { label.push_str(" (working on a card)"); }
         else if let Some(np) = s["nextPoll"].as_f64() {
             let now = now_ms();
-            if np <= now { label.push_str(" (polling now)"); } else { label.push_str(&format!(" (next poll in {})", countdown(np - now))); }
+            if np <= now { label.push_str(" (syncing now)"); } else { label.push_str(&format!(" (next sync in {})", countdown(np - now))); }
         } else { label.push_str(" (starting)"); }
         (label, on, true)
     }
 
     pub fn pat_status(&self) -> bool {
-        let ok = userenv::exists(PAT_VAR);
+        let ok = userenv::exists(PAT_VAR) || userenv::exists(OLD_PAT_VAR);
         *self.pat.lock().unwrap() = Some(ok);
         ok
     }
@@ -229,8 +250,8 @@ impl Wm {
         Ok(())
     }
     pub fn clear_pat(&self) -> Result<(), String> {
-        if !userenv::remove(PAT_VAR) { return Err("Could not remove the token".into()); }
-        std::env::remove_var(PAT_VAR);
+        if !userenv::remove(PAT_VAR) || !userenv::remove(OLD_PAT_VAR) { return Err("Could not remove the token".into()); }
+        std::env::remove_var(PAT_VAR); std::env::remove_var(OLD_PAT_VAR);
         *self.pat.lock().unwrap() = Some(false);
         Ok(())
     }
@@ -303,7 +324,7 @@ pub fn verify_read_only(org: &str, project: &str, token: &str) -> Result<(), Str
     for ty in ["Task", "Bug", "User%20Story", "Issue", "Product%20Backlog%20Item", "Epic"] {
         let url = format!("{org}/{proj}/_apis/wit/workitems/${ty}?validateOnly=true&api-version=7.1");
         let res = agent.post(&url).set("Authorization", &auth).set("Content-Type", "application/json-patch+json")
-            .send_string(r#"[{"op":"add","path":"/fields/System.Title","value":"Mimi token check (not created)"}]"#);
+            .send_string(r#"[{"op":"add","path":"/fields/System.Title","value":"Work Management token check (not created)"}]"#);
         let status = match res { Ok(r) => r.status(), Err(ureq::Error::Status(c, _)) => c, Err(e) => return Err(format!("Could not reach Azure DevOps to check the token: {e}")) };
         match writes(status) {
             Some(true) => return Err(READ_ONLY_MSG.into()),
@@ -329,7 +350,7 @@ pub struct WmConfig {
 fn defaults() -> Value {
     json!({ "orgUrl": "", "project": "", "auth": "pat", "environmentField": "Custom.AffectedEnvironment",
         "workItemTypes": ["User Story", "Story", "Defect", "Bug", "Issue"], "states": ["New", "Dev Queue", "Dev Doing", "Dev Testing"],
-        "workStates": ["New", "Dev Queue"], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false })
+        "workStates": ["New", "Dev Queue"], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "summaryName": "summary.txt", "summaryDir": "" })
 }
 
 fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -345,6 +366,16 @@ fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
 fn int_in(v: &Value, what: &str, lo: i64, hi: i64) -> Result<i64, String> {
     let n = v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
     match n { Some(n) if (lo..=hi).contains(&n) => Ok(n), _ => Err(format!("{what} must be a whole number from {lo} to {hi}")) }
+}
+/// The summary file name pattern: letters, digits, space . _ - and the tokens {dd} {MM} {yyyy} {project} {user}. Never a folder.
+fn summary_name(v: &Value) -> Result<String, String> {
+    let s = v.as_str().unwrap_or("summary.txt").trim().to_string();
+    if s.is_empty() { return Ok("summary.txt".into()); }
+    let plain = ["{dd}", "{MM}", "{yyyy}", "{project}", "{user}"].iter().fold(s.clone(), |a, t| a.replace(t, ""));
+    if s.chars().count() > 80 || !plain.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-')) {
+        return Err("Summary file name may only use letters, digits, spaces, . _ - and {dd} {MM} {yyyy} {project} {user}".into());
+    }
+    Ok(s)
 }
 fn folder(v: &Value, what: &str) -> Result<String, String> {
     let s = v.as_str().unwrap_or("").trim().to_string();
@@ -366,15 +397,15 @@ pub fn validate(v: &Value) -> Result<Value, String> {
     Ok(json!({ "orgUrl": org, "project": project, "auth": auth, "environmentField": env,
         "workItemTypes": list(&v["workItemTypes"], "Work item types")?, "states": list(&v["states"], "Fetched states")?, "workStates": list(&v["workStates"], "Worked-on states")?,
         "reposDir": folder(&v["reposDir"], "Repos folder")?, "dataDir": folder(&v["dataDir"], "Data folder")?, "onBlock": on_block,
-        "pollMinutes": int_in(&v["pollMinutes"], "Poll interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true }))
+        "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "summaryName": summary_name(&v["summaryName"])?, "summaryDir": folder(&v["summaryDir"], "Summary folder")? }))
 }
 
 fn to_file(c: &Value) -> Value {
     let data = c["dataDir"].as_str().filter(|d| !d.is_empty()).map(str::to_string).unwrap_or_else(|| default_data_dir().to_string_lossy().into_owned());
     json!({
-        "azure_devops": { "org_url": c["orgUrl"], "project": c["project"], "auth": c["auth"], "pat_env_var": PAT_VAR, "environment_field": c["environmentField"],
+        "azure_devops": { "org_url": c["orgUrl"], "project": c["project"], "auth": c["auth"], "pat_env_var": pat_var(), "environment_field": c["environmentField"],
             "wiql": { "work_item_types": c["workItemTypes"], "states": c["states"], "work_states": c["workStates"] } },
-        "paths": { "data_dir": data, "claude_project_dir": c["reposDir"] },
+        "paths": { "data_dir": data, "claude_project_dir": c["reposDir"], "summary_name": c["summaryName"], "summary_dir": c["summaryDir"] },
         "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"] },
     })
 }
@@ -392,6 +423,8 @@ fn from_file(j: &Value) -> Value {
         "onBlock": if q["on_block"] == "halt" { "halt" } else { "continue" },
         "pollMinutes": pick(&q["poll_interval_minutes"], "pollMinutes"), "cardTimeout": pick(&q["card_timeout_minutes"], "cardTimeout"),
         "openPr": q["open_pr"] == true,
+        "summaryDir": match p["summary_dir"].as_str() { Some(s) => json!(s), _ => json!("") },
+        "summaryName": match p["summary_name"].as_str() { Some(s) if !s.is_empty() => json!(s), _ => json!("summary.txt") },
     })
 }
 
@@ -442,7 +475,7 @@ impl Runner {
         if let Some(r) = resource_dir { cands.push(r.join(EXE)); }
         if let Some(e) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) { cands.push(e.join(EXE)); }
         cands.push(repo.join("server").join("target").join("release").join(EXE));
-        Runner { source: cands.into_iter().find(|c| c.exists()), program_dir: local.join("Mimi").join("program"), user_dir }
+        Runner { source: cands.into_iter().find(|c| c.exists()), program_dir: app_folder(&local).join("program"), user_dir }
     }
     fn target(&self) -> PathBuf { self.program_dir.join(EXE) }
     pub fn program_label(&self) -> Option<&'static str> { self.source.as_ref().map(|_| "the built-in Work Manager") }
@@ -466,7 +499,7 @@ impl Runner {
             let err_file = data.join("start.err");
             let err = fs::File::create(&err_file).map_err(|e| e.to_string())?;
             let mut c = Command::new(self.target());
-            c.args(["run", "--loop"]).current_dir(&self.program_dir).env("MIMI_USER_DIR", &self.user_dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(err);
+            c.args(["run", "--loop"]).current_dir(&self.program_dir).env("WORKMGMT_USER_DIR", &self.user_dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(err);
             #[cfg(windows)]
             { use std::os::windows::process::CommandExt; c.creation_flags(NO_WINDOW | 0x0000_0200 | 0x0000_0008); }   // new group, detached
             c.spawn().map_err(|e| e.to_string())?;
@@ -583,7 +616,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn user_env_roundtrip() {
-        let n = format!("MIMI_TEST_VAR_{}", std::process::id());
+        let n = format!("WORKMGMT_TEST_VAR_{}", std::process::id());
         assert!(!userenv::exists(&n));
         assert!(userenv::set(&n, "abc 123"));
         assert!(userenv::exists(&n));
@@ -638,6 +671,7 @@ mod tests {
         assert!(d.join("approve").join("7").exists() && d.join("approve").join("8.off").exists());
         assert!(wm.answer(&json!(5), "go ahead") && d.join("actions").join("5.answer").exists() && !wm.answer(&json!(5), "  "));
         assert!(wm.set_poll_minutes(&json!(15)) && !wm.set_poll_minutes(&json!(0)));
+        assert!(wm.set_idle_minutes(&json!(0)) && wm.set_idle_minutes(&json!(90)) && !wm.set_idle_minutes(&json!(-1)));
         fs::write(d.join("queue_state.json"), r#"{"cards":[{"number":1,"state":"Queued","updated_at":"2026-01-01"},{"number":2,"state":"Running","updated_at":"2026-01-02"},{"number":3,"state":"Skipped","reason":"Already has a PR","updated_at":"2026-01-03"}],"fetch_states":["New"],"halted_at":null}"#).unwrap();
         let det = wm.details();
         assert_eq!(det["counts"]["queued"], 1);

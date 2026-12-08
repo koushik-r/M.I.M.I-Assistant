@@ -20,6 +20,8 @@ pub struct Card {
     pub assigned_at: String,
     pub links: String,
     pub ado_state: String,
+    /// Everything else the board shows for the card (tags, pull requests, branches, attachments, links, related items, comments) as compact JSON.
+    pub info: String,
 }
 
 static WS_RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]+").unwrap());
@@ -116,6 +118,59 @@ pub fn html_to_text(html: &str) -> String {
     crate::util::head_chars(text.trim(), MAX_TEXT)
 }
 
+fn unescape_slashes(s: &str) -> String { s.replace("%2F", "/").replace("%2f", "/") }
+
+fn who(v: Option<&Value>) -> String {
+    match v { Some(Value::Object(o)) => o.get("displayName").map(vstr).unwrap_or_default(), Some(Value::Null) | None => String::new(), Some(x) => vstr(x) }
+}
+
+/// Pulls what the board shows for a work item out of its fields and relations. Pure and size-capped: it ends up in summary.txt and in the page.
+pub fn build_info(f: &Value, relations: Option<&Value>, comments: &[Value]) -> String {
+    let (mut prs, mut branches, mut commits, mut attachments, mut hyperlinks, mut related) = (vec![], vec![], vec![], vec![], vec![], vec![]);
+    for r in relations.and_then(Value::as_array).into_iter().flatten() {
+        let rel = r.get("rel").map(vstr).unwrap_or_default();
+        let url = r.get("url").map(vstr).unwrap_or_default();
+        let attr = |k: &str| r.get("attributes").and_then(|a| a.get(k)).map(vstr).unwrap_or_default();
+        if rel == "ArtifactLink" {
+            let tail = |marker: &str| url.split(marker).nth(1).map(unescape_slashes);
+            if let Some(t) = tail("/Git/PullRequestId/") {
+                let parts: Vec<&str> = t.split('/').collect();
+                if let Some(id) = parts.last() { prs.push(json!({ "id": id, "repo": parts.get(1).copied().unwrap_or("") })); }
+            } else if let Some(t) = tail("/Git/Ref/") {
+                let name = t.rsplit('/').next().unwrap_or("");
+                let joined = t.split('/').skip(2).collect::<Vec<_>>().join("/");
+                let b = if joined.starts_with("GB") { joined[2..].to_string() } else { name.to_string() };
+                if !b.is_empty() { branches.push(json!(b)); }
+            } else if let Some(t) = tail("/Git/Commit/") {
+                if let Some(sha) = t.rsplit('/').next() { commits.push(json!(sha.chars().take(8).collect::<String>())); }
+            }
+        } else if rel == "AttachedFile" {
+            attachments.push(json!({ "name": attr("name"), "size": attr("resourceSize").parse::<i64>().unwrap_or(0) }));
+        } else if rel == "Hyperlink" {
+            hyperlinks.push(json!({ "url": crate::util::head_chars(&url, 300), "comment": crate::util::head_chars(&attr("comment"), 200) }));
+        } else if rel.contains("LinkTypes") {
+            let id = url.rsplit('/').next().and_then(|s| s.parse::<i64>().ok());
+            if let Some(id) = id {
+                let kind = if rel.contains("Hierarchy-Forward") { "Child" } else if rel.contains("Hierarchy-Reverse") { "Parent" } else if rel.contains("Related") { "Related" } else if rel.contains("Dependency-Forward") { "Successor" } else if rel.contains("Dependency-Reverse") { "Predecessor" } else { "Linked" };
+                related.push(json!({ "kind": kind, "id": id }));
+            }
+        }
+    }
+    let cs: Vec<Value> = comments.iter().rev().take(15).rev().map(|c| json!({
+        "by": who(c.get("createdBy")), "at": c.get("createdDate").map(vstr).unwrap_or_default(),
+        "text": crate::util::head_chars(&html_to_text(&c.get("text").map(vstr).unwrap_or_default()), 800),
+    })).collect();
+    let cap = |v: Vec<Value>, n: usize| -> Vec<Value> { v.into_iter().take(n).collect() };
+    json!({
+        "tags": jstr(f, "System.Tags"), "priority": f.get("Microsoft.VSTS.Common.Priority").cloned().unwrap_or(Value::Null),
+        "area": jstr(f, "System.AreaPath"), "iteration": jstr(f, "System.IterationPath"),
+        "assigned_to": who(f.get("System.AssignedTo")), "created_by": who(f.get("System.CreatedBy")),
+        "created": jstr(f, "System.CreatedDate"), "changed": jstr(f, "System.ChangedDate"), "reason": jstr(f, "System.Reason"),
+        "prs": cap(prs, 10), "branches": cap(branches, 10), "commits": cap(commits, 10), "attachments": cap(attachments, 20),
+        "hyperlinks": cap(hyperlinks, 20), "related": cap(related, 30), "comment_count": f.get("System.CommentCount").and_then(Value::as_i64).unwrap_or(cs.len() as i64), "comments": cs,
+    }).to_string()
+}
+
 pub trait CardSource {
     fn fetch(&self) -> Result<Vec<Card>>;
     fn current_state(&self, _number: i64) -> Option<Result<String>> { None }
@@ -146,6 +201,7 @@ impl CardSource for MockSource {
             assigned_at: Some(jstr(d, "assigned_at")).filter(|s| !s.is_empty()).unwrap_or_else(|| "1970-01-01T00:00:00Z".into()),
             links: jstr(d, "links"),
             ado_state: jstr(d, "ado_state"),
+            info: jstr(d, "info"),
         })).collect()
     }
 }
@@ -231,7 +287,7 @@ impl AdoSource {
         found.join(", ")
     }
 
-    fn to_card(f: &Value, env_field: &str, relations: Option<&Value>) -> Result<Card> {
+    fn to_card(f: &Value, env_field: &str, relations: Option<&Value>, comments: &[Value]) -> Result<Card> {
         let mut desc = html_to_text(&jstr(f, "System.Description"));
         let repro = html_to_text(&jstr(f, "Microsoft.VSTS.TCM.ReproSteps"));
         if !repro.is_empty() {
@@ -260,7 +316,17 @@ impl AdoSource {
             assigned_at: Some(jstr(f, "System.ChangedDate")).filter(|s| !s.is_empty()).unwrap_or_else(|| "1970-01-01T00:00:00Z".into()),
             links: Self::linked(relations),
             ado_state: jstr(f, "System.State"),
+            info: build_info(f, relations, comments),
         })
+    }
+
+    /// The discussion on a work item, oldest first. Never fatal: a card without its comments is still a card.
+    fn comments(&self, number: i64) -> Vec<Value> {
+        let url = format!("{}/{}/_apis/wit/workItems/{number}/comments?api-version=7.1-preview.4", self.cfg.org_url, url_quote(&self.cfg.project));
+        match self.http("GET", &url, None) {
+            Ok(v) => v.get("comments").and_then(Value::as_array).cloned().unwrap_or_default(),
+            Err(_) => vec![],
+        }
     }
 }
 
@@ -288,7 +354,9 @@ impl CardSource for AdoSource {
                 let o = f.as_object_mut().ok_or_else(|| anyhow!("unexpected work item shape"))?;
                 if let Some(id) = item.get("id") { o.entry("System.Id").or_insert(id.clone()); }
                 if let Some(rev) = item.get("rev") { o.entry("System.Rev").or_insert(rev.clone()); }
-                cards.push(Self::to_card(&f, &self.cfg.environment_field, item.get("relations"))?);
+                let n = jint(&f, "System.Id", -1)?;
+                let comments = if jint(&f, "System.CommentCount", 0).unwrap_or(0) > 0 { self.comments(n) } else { vec![] };
+                cards.push(Self::to_card(&f, &self.cfg.environment_field, item.get("relations"), &comments)?);
             }
         }
         cards.sort_by(|a, b| (&a.assigned_at, a.number).cmp(&(&b.assigned_at, b.number)));
@@ -312,6 +380,27 @@ mod tests {
 done AB");
         assert_eq!(html_to_text(""), "");
         assert_eq!(html_to_text("1 < 2 & 3"), "1 < 2 & 3");
+    }
+
+    #[test]
+    fn info_lists_what_the_board_shows() {
+        let f = json!({ "System.Tags": "a; b", "System.AssignedTo": { "displayName": "Ann" }, "System.CommentCount": 2 });
+        let rel = json!([
+            { "rel": "ArtifactLink", "url": "vstfs:///Git/PullRequestId/p%2Fr%2F42", "attributes": { "name": "Pull Request" } },
+            { "rel": "ArtifactLink", "url": "vstfs:///Git/Ref/p%2Fr%2FGBstory%2F1-x", "attributes": { "name": "Branch" } },
+            { "rel": "AttachedFile", "url": "https://x/a", "attributes": { "name": "shot.png", "resourceSize": 2048 } },
+            { "rel": "Hyperlink", "url": "https://example.com/x", "attributes": { "comment": "spec" } },
+            { "rel": "System.LinkTypes.Hierarchy-Reverse", "url": "https://dev/_apis/wit/workItems/7" },
+        ]);
+        let cs = [json!({ "text": "<p>hi &amp; bye</p>", "createdBy": { "displayName": "Bob" }, "createdDate": "2026-01-01T00:00:00Z" })];
+        let v: Value = serde_json::from_str(&build_info(&f, Some(&rel), &cs)).unwrap();
+        assert_eq!(v["prs"][0]["id"], "42");
+        assert_eq!(v["branches"][0], "story/1-x");
+        assert_eq!((v["attachments"][0]["name"].as_str(), v["attachments"][0]["size"].as_i64()), (Some("shot.png"), Some(2048)));
+        assert_eq!(v["hyperlinks"][0]["comment"], "spec");
+        assert_eq!((v["related"][0]["kind"].as_str(), v["related"][0]["id"].as_i64()), (Some("Parent"), Some(7)));
+        assert_eq!((v["comments"][0]["by"].as_str(), v["comments"][0]["text"].as_str()), (Some("Bob"), Some("hi & bye")));
+        assert_eq!((v["assigned_to"].as_str(), v["comment_count"].as_i64()), (Some("Ann"), Some(2)));
     }
 
     #[test]

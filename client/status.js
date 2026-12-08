@@ -5,11 +5,11 @@ const hms = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${pa
 
 let cur = null;                     // last Work Manager snapshot
 let seenAt = 0;                     // when it arrived (the clocks count from here)
-let prefs = { theme: 'graphite', view: 'focus', service: 'work', position: 'left', workWidth: 55 };
+let prefs = { devMode: false, theme: 'graphite', view: 'focus', service: 'work', position: 'left', workWidth: 55 };
 let selected = null;                // card number shown in the detail panel
 let lastSig = '', detailSig = '', compactSig = '';
 const drafts = new Map();           // card number -> answer typed but not sent yet (survives the 3-second refresh)
-const filters = { num: '', type: '', ado: '', title: '', dev: '', branch: '' };
+const filters = { q: '', type: '', ado: '', dev: '' };
 
 const PHASES = [
   { id: 'preparing', name: 'Preparing', hint: 'Fetching the repos and checking they are clean' },
@@ -36,13 +36,17 @@ async function copy(text, button) {
 
 /* ===================== layout, view and service (persisted by the main process) ===================== */
 function setPref(key, value) { prefs[key] = value; applyLayout(); api && window.uiPrefs.set(key, value); }
+function applyDev() { for (const e of document.querySelectorAll('[data-dev]')) e.hidden = !prefs.devMode; }
 function applyLayout() {
-  const collage = prefs.view === 'collage';
-  $('focus').hidden = collage; $('collage').hidden = !collage; $('tabs').hidden = collage;
+  applyDev();
+  $('viewToggle').hidden = !prefs.devMode;
+  const collage = prefs.devMode && prefs.view === 'collage';
+  $('focus').hidden = collage; $('collage').hidden = !collage; $('tabs').hidden = collage || !prefs.devMode;
   $('viewLabel').textContent = collage ? 'Focus view' : 'Collage view';
   $('viewIcon').textContent = collage ? '▣' : '▦';
   $('footView').textContent = collage ? 'COLLAGE VIEW' : 'FOCUS VIEW';
-  $('workView').hidden = prefs.service !== 'work'; $('musicView').hidden = prefs.service !== 'music';
+  $('footView').hidden = !prefs.devMode;   // there is only one layout until Developer mode is on
+  $('workView').hidden = !(prefs.service === 'work' || !prefs.devMode); $('musicView').hidden = !(prefs.devMode && prefs.service === 'music');
   for (const t of document.querySelectorAll('.service-tab')) {
     const on = t.dataset.service === prefs.service;
     t.classList.toggle('active', on); t.querySelector('.tab-active').hidden = !on;
@@ -89,9 +93,9 @@ function dev(c, s) {
     case 'Queued': if (c.answer_pending) return ['Answer sent: waiting its turn', 'd-queued', 'It resumes its Claude session when the card before it finishes'];
       return c.approved ? ['Queued (chosen)', 'd-queued', ''] : s.mode === 'manual' ? ['Waiting for you to choose', 'd-queued', ''] : ['Queued', 'd-queued', ''];
     case 'Running': return [phaseName(c.phase) ? `Running: ${phaseName(c.phase)}` : 'Running', 'd-running spin', ''];
-    case 'Done': return ['Done', 'd-done', c.summary || ''];
-    case 'NeedsInput': return [c.waiting_for || 'Needs input', 'd-needs', c.summary || c.reason || ''];
-    case 'Failed': return [c.waiting_for || 'Failed', 'd-failed', c.reason || ''];
+    case 'Done': return ['Completed', 'd-done', c.summary || ''];
+    case 'NeedsInput': return ['Needs input', 'd-needs', c.waiting_for || c.summary || c.reason || ''];
+    case 'Failed': return ['Failed', 'd-failed', [c.waiting_for, c.reason].filter(Boolean).join(': ')];
     case 'Skipped': return [tag ? 'Left alone' : 'Skipped', 'd-skip', c.reason || ''];
     default: return [c.state, 'd-skip', ''];
   }
@@ -100,65 +104,39 @@ const devChip = (c, s) => { const d = dev(c, s); const e = chip(d[0], DEV_TONE[d
 const blocked = (c) => ['NeedsInput', 'Failed'].includes(c.state);
 
 /* ===================== stats ===================== */
-function metric(parent, label, value, cls, note) {
-  const m = el('div', 'metric' + (cls ? ' ' + cls : ''));
-  m.append(el('div', 'eyebrow', label), el('strong', '', value));
-  if (note) m.append(el('i', '', note));
-  parent.append(m);
-}
 function renderStats(s) {
-  const a = $('adoStats'); a.replaceChildren();
   const states = s.fetchStates && s.fetchStates.length ? s.fetchStates : Object.keys(s.adoCounts || {});
-  for (const st of states) {
-    const worked = (s.workStates || []).includes(st);
-    metric(a, st, (s.adoCounts || {})[st] || 0, worked ? '' : 'dim', worked ? 'worked on' : 'view only');
-  }
-  const k = s.counts, d = $('devStats'); d.replaceChildren();
-  metric(d, 'Queued', k.queued); metric(d, 'Running', k.running); metric(d, 'Done', k.done);
-  metric(d, 'Needs you', k.failed + k.needsInput, k.failed + k.needsInput ? 'warn' : '');
-  metric(d, 'Left alone (PR / branch)', k.linked, 'dim');
   const total = states.reduce((n, st) => n + ((s.adoCounts || {})[st] || 0), 0);
   $('itemCount').textContent = String(total || s.counts.total || 0);
-  const chipEl = $('adoChip');
-  const tail = (s.adoUrl || '').replace(/^https:\/\/(dev\.azure\.com\/)?/, '');
-  chipEl.hidden = !tail; chipEl.textContent = tail; chipEl.title = s.adoUrl || '';
 }
 
-/* ===================== work table: header filters ===================== */
-const COLUMNS = [['num', '#', 'text'], ['type', 'Type', 'select'], ['ado', 'ADO state', 'select'], ['title', 'Title', 'text'],
-  ['dev', 'Development', 'select'], ['branch', 'Branch', 'text'], ['act', 'Actions', null]];
-const DEV_FILTERS = [['', 'All'], ['ado', 'In my queue (New / Dev Queue)'], ['needs', 'Needs me'], ['running', 'Running'], ['done', 'Done']];
-const menus = {}, marks = {};
-let openMenu = '';
+/* ===================== work table: filter bar ===================== */
+const COLUMNS = ['#', 'Type', 'ADO state', 'Title', 'Development', 'Branch', 'Actions'];
+const DEV_FILTERS = [['', 'All'], ['ado', 'In my queue (New / Dev Queue)'], ['queued', 'Queued'], ['needs', 'Needs me'], ['running', 'Running'], ['done', 'Completed']];
+const SELECTS = { type: 'fType', ado: 'fAdo', dev: 'fDev' };
+const FILTER_LABEL = { q: 'Search', type: 'Type', ado: 'ADO state', dev: 'Development' };
 function buildHead() {
-  const tr = $('thead');
-  for (const [key, label, kind] of COLUMNS) {
-    const th = el('th');
-    if (!kind) { th.textContent = label; tr.append(th); continue; }
-    const inner = el('span', 'th-inner');
-    const b = el('button', 'column-filter'); b.type = 'button';
-    marks[key] = el('span', 'filter-mark', '⌄');
-    b.append(label + ' ', marks[key]);
-    const menu = el('div', 'filter-menu'); menu.hidden = true;
-    menu.append(el('label', '', kind === 'text' ? `Search ${label.toLowerCase()}` : `Filter ${label.toLowerCase()}`));
-    let field;
-    if (kind === 'text') { field = el('input', 'field'); field.type = 'text'; field.placeholder = 'Type to filter'; }
-    else { field = el('select', 'field'); }
-    field.oninput = field.onchange = () => { filters[key] = field.value; updateMarks(); if (cur) renderTable(cur); };
-    const clear = btn('Clear filter', 'small secondary', '', () => { filters[key] = ''; field.value = ''; updateMarks(); toggleMenu(''); if (cur) renderTable(cur); });
-    menu.append(field, clear);
-    menu.onclick = (ev) => ev.stopPropagation();
-    b.onclick = (ev) => { ev.stopPropagation(); toggleMenu(openMenu === key ? '' : key); if (openMenu === key && field.focus) field.focus(); };
-    inner.append(b, menu); th.append(inner); tr.append(th);
-    menus[key] = { menu, field, kind };
-  }
+  $('thead').replaceChildren(...COLUMNS.map((l) => el('th', '', l)));
   fillSelect('dev', DEV_FILTERS);
+  $('fq').oninput = () => { filters.q = $('fq').value; applyFilters(); };
+  for (const [key, id] of Object.entries(SELECTS)) $(id).onchange = () => { filters[key] = $(id).value; applyFilters(); };
 }
-function toggleMenu(key) { openMenu = key; for (const [k, m] of Object.entries(menus)) m.menu.hidden = k !== key; }
-document.addEventListener('click', (ev) => { if (openMenu && !ev.target.closest('.th-inner')) toggleMenu(''); });
-function updateMarks() { for (const k of Object.keys(marks)) marks[k].textContent = filters[k] ? '●' : '⌄'; }
+function applyFilters() { drawFilterChips(); if (cur) { renderTable(cur); renderCompact(cur); } }
+function drawFilterChips() {                        // one removable chip per active filter, so it is always clear what is hiding rows
+  const box = $('fchips');
+  const active = Object.keys(FILTER_LABEL).filter((k) => filters[k]);
+  box.hidden = !active.length; $('clearAllFilters').disabled = !active.length;
+  box.replaceChildren(...active.map((k) => {
+    const label = k === 'dev' ? (DEV_FILTERS.find((o) => o[0] === filters[k]) || [])[1] : filters[k];
+    const b = el('button', 'fchip', '', 'Remove this filter'); b.type = 'button';
+    b.append(el('span', 'k', FILTER_LABEL[k] + ':'), el('span', 'v', label || filters[k]), el('span', 'x', '×'));
+    b.onclick = () => { filters[k] = ''; syncFilterInputs(); applyFilters(); };
+    return b;
+  }));
+}
+function syncFilterInputs() { $('fq').value = filters.q; for (const [key, id] of Object.entries(SELECTS)) $(id).value = filters[key]; }
 function fillSelect(key, options) {                 // options: [[value, label]]
-  const f = menus[key].field, sig = JSON.stringify(options);
+  const f = $(SELECTS[key]), sig = JSON.stringify(options);
   if (f.dataset.sig === sig) return;
   f.dataset.sig = sig;
   f.replaceChildren(...options.map(([v, l]) => Object.assign(el('option'), { value: v, textContent: l })));
@@ -166,22 +144,21 @@ function fillSelect(key, options) {                 // options: [[value, label]]
 }
 function syncFilterOptions(s) {
   const uniq = (fn) => [...new Set(s.cards.map(fn).filter(Boolean))].sort();
-  fillSelect('type', [['', 'All'], ...uniq((c) => c.type).map((v) => [v, v])]);
-  fillSelect('ado', [['', 'All'], ...uniq((c) => c.ado_state).map((v) => [v, v])]);
+  fillSelect('type', [['', 'All types'], ...uniq((c) => c.type).map((v) => [v, v])]);
+  fillSelect('ado', [['', 'All states'], ...uniq((c) => c.ado_state).map((v) => [v, v])]);
 }
-$('clearAllFilters').onclick = () => {
-  for (const k of Object.keys(filters)) { filters[k] = ''; if (menus[k]) menus[k].field.value = ''; }
-  updateMarks(); toggleMenu(''); if (cur) renderTable(cur);
-};
+$('clearAllFilters').onclick = () => { for (const k of Object.keys(filters)) filters[k] = ''; syncFilterInputs(); applyFilters(); };
 
 function matches(c) {
-  const f = filters, has = (v, q) => String(v || '').toLowerCase().includes(q.trim().toLowerCase());
-  if (f.num && !String(c.number).includes(f.num.trim())) return false;
+  const f = filters;
+  if (f.q) {
+    const q = f.q.trim().toLowerCase().replace(/^#/, '');
+    if (q && ![c.number, c.title, c.branch, c.type].some((v) => String(v || '').toLowerCase().includes(q))) return false;
+  }
   if (f.type && c.type !== f.type) return false;
   if (f.ado && c.ado_state !== f.ado) return false;
-  if (f.title && !has(c.title, f.title)) return false;
-  if (f.branch && !has(c.branch, f.branch)) return false;
   if (f.dev === 'ado' && c.workable === false) return false;
+  if (f.dev === 'queued' && c.state !== 'Queued') return false;
   if (f.dev === 'needs' && !blocked(c)) return false;
   if (f.dev === 'running' && c.state !== 'Running') return false;
   if (f.dev === 'done' && c.state !== 'Done') return false;
@@ -215,35 +192,26 @@ function renderTable(s, force) {
     if (blocked(c)) dt.append(el('span', 'tagchip halt', 'Halted', c.reason || c.summary || ''));
     const ac = el('td', 'act');
     const workable = c.workable !== false && !tag;
-    const act = (kind, b, after = 2500) => async () => { b.disabled = true; await api.act(c.number, kind); setTimeout(tick, after); };
     if (c.state === 'Running') {
       const b = btn('Stop', 'small danger', 'Kill the running Claude session. The card is parked as "Stopped by you" so you can fix it by hand.');
       b.onclick = async () => { if (!confirm(`Stop card ${c.number}? Claude is killed; unfinished work stays in the repo.`)) return; b.disabled = true; await api.act(c.number, 'stop'); setTimeout(tick, 4000); };
       ac.append(b);
-    }
-    if (manual && c.state === 'Queued' && workable) {
-      const b = btn(c.approved ? 'Cancel' : 'Work on this', 'small');
-      b.onclick = async () => { b.disabled = true; await api.approve(c.number, !c.approved); setTimeout(tick, 1500); };
-      ac.append(b);
-    }
-    if (c.state === 'Queued' && workable) {            // choose NOT to work on this card
-      const b = btn("Don't work", 'small secondary', 'Skip this card; you can restore it later'); b.onclick = act('skip', b); ac.append(b);
-    }
-    if (c.state === 'Skipped' && c.reason === 'Skipped by user' && c.ado_state && c.workable !== false) {
-      const b = btn('Restore', 'small secondary', 'Put it back in the queue'); b.onclick = act('retry', b); ac.append(b);
-    }
-    if (blocked(c) || (c.state === 'Skipped' && !tag && c.reason !== 'Skipped by user')) {
-      for (const [kind, label] of [['remove', 'Remove'], ['skip', 'Skip']]) {
-        const b = btn(label, 'small secondary', kind === 'remove' ? 'Remove this card from the list (nothing changes in Azure DevOps)' : 'Give up on this card but keep it listed');
-        b.onclick = async () => { if (kind === 'remove' && !confirm(`Remove card ${c.number} from the list?`)) return; b.disabled = true; await api.act(c.number, kind); setTimeout(tick, 2500); };
+    } else {
+      if (manual && c.state === 'Queued' && workable) {
+        const b = btn(c.approved ? 'Starting…' : 'Start', 'small primary', c.approved ? 'Chosen: it starts when the card before it finishes' : 'Work on this card now');
+        b.disabled = !!c.approved;
+        b.onclick = async () => { b.disabled = true; await api.approve(c.number, true); setTimeout(tick, 1500); };
         ac.append(b);
       }
+      const rm = btn('Remove', 'small secondary', 'Remove this card from the list (nothing changes in Azure DevOps)');
+      rm.onclick = async () => { if (!confirm(`Remove card ${c.number} from the list?`)) return; rm.disabled = true; await api.act(c.number, 'remove'); setTimeout(tick, 2500); };
+      ac.append(rm);
     }
     if (blocked(c)) tr.classList.add('blocked');
     tr.append(n, el('td', '', c.type), st, t, dt, el('td', 'branch', c.branch || '', c.branch || ''), ac);
     return c.state === 'Running' ? [tr, pipelineRow(c, s)] : [tr];   // a running card always shows its progress
   }));
-  updateMarks();
+  drawFilterChips();
 }
 
 function pipelineRow(c, s) {
@@ -271,7 +239,7 @@ function pipelineRow(c, s) {
 /* ===================== detail panel (the selected card) ===================== */
 function readyAnswers() {         // cards with a typed, unsent answer that can actually be continued
   if (!cur) return [];
-  return cur.cards.filter((c) => blocked(c) && c.workable !== false && c.session_id && !c.answer_pending && (drafts.get(c.number) || '').trim());
+  return cur.cards.filter((c) => blocked(c) && !(c.state === 'NeedsInput' && c.session === 'closed') && c.workable !== false && c.session_id && !c.answer_pending && (drafts.get(c.number) || '').trim());
 }
 function refreshMulti() {
   const n = readyAnswers().length;
@@ -289,12 +257,74 @@ async function sendAnswer(c, button) {
   return ok;
 }
 
+/* Everything Azure DevOps shows for the card: tags, linked pull requests, branches, attachments, links, related items and comments. */
+const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n > 0 ? n + ' B' : '');
+const fmtWhen = (t) => { const d = new Date(t); return Number.isFinite(d.getTime()) ? d.toLocaleString() : ''; };
+function boardSection(c, s) {
+  const box = el('div', 'board');
+  box.append(el('div', 'eyebrow', 'Azure DevOps'));
+  const i = c.info;
+  if (!i) { box.append(el('div', 'tiny', 'Board details load on the next refresh.')); return box; }
+  const facts = el('dl', 'facts');
+  const fact = (k, v) => { if (v !== undefined && v !== null && String(v).trim() !== '') facts.append(el('dt', '', k), el('dd', '', String(v))); };
+  fact('Assigned to', i.assigned_to); fact('Priority', i.priority); fact('Area', i.area); fact('Iteration', i.iteration);
+  fact('Created', i.created ? `${fmtWhen(i.created)}${i.created_by ? ' by ' + i.created_by : ''}` : '');
+  fact('Changed', fmtWhen(i.changed));
+  if (facts.children.length) box.append(facts);
+  const row = (label, chips) => { if (!chips.length) return; const r = el('div', 'tagrow'); r.append(el('span', 'tiny', label)); for (const x of chips) r.append(x); box.append(r); };
+  const open = (url) => { if (url && s.adoUrl) api.open(url); };
+  const tag = (text, tone, title, url) => { const e = chip(text, tone, title); if (url) { e.classList.add('link'); e.onclick = () => open(url); } return e; };
+  row('Tags', String(i.tags || '').split(';').map((t) => t.trim()).filter(Boolean).map((t) => tag(t, 'gray')));
+  row('Pull requests', (i.prs || []).map((p) => tag('PR #' + p.id, 'green', 'Open the pull request in Azure DevOps', p.repo && s.adoUrl ? `${s.adoUrl}/_git/${p.repo}/pullrequest/${p.id}` : '')));
+  row('Branches', (i.branches || []).map((b) => tag(b, 'blue', b)));
+  row('Commits', (i.commits || []).map((h) => tag(h, 'gray')));
+  row('Attachments', (i.attachments || []).map((a) => tag(`${a.name}${fmtSize(a.size) ? ' · ' + fmtSize(a.size) : ''}`, 'amber', a.name)));
+  row('Related', (i.related || []).map((r) => tag(`${r.kind} #${r.id}`, 'gray', 'Open in Azure DevOps', s.adoUrl ? `${s.adoUrl}/_workitems/edit/${r.id}` : '')));
+  if ((i.hyperlinks || []).length) {
+    box.append(el('div', 'tiny', 'Links'));
+    const ul = el('ul', 'detail-list'); for (const h of i.hyperlinks) ul.append(el('li', '', h.comment ? `${h.url}  (${h.comment})` : h.url)); box.append(ul);
+  }
+  const n = (i.comments || []).length;
+  box.append(el('div', 'tiny', n ? `Comments (${i.comment_count > n ? `latest ${n} of ${i.comment_count}` : n})` : 'Comments: none'));
+  if (n) {
+    const list = el('div', 'comments');
+    for (const m of i.comments) {
+      const item = el('div', 'comment'); item.append(el('div', 'who', [m.by, fmtWhen(m.at)].filter(Boolean).join(' · ')), el('div', 'txt', m.text || ''));
+      list.append(item);
+    }
+    box.append(list);
+  }
+  return box;
+}
+
+let selectedAtRender = null;
+const SESSION_LABEL = { live: ['Live', 'blue'], waiting: ['Waiting for you', 'amber'], closed: ['Closed · read-only', 'gray'] };
+
+function liveView(c) {
+  const wrap = el('div', 'livewrap');
+  const lines = c.live || [];
+  const pane = el('div', 'live');
+  if (!lines.length) pane.append(el('div', 'tiny', c.state === 'Running' ? 'Waiting for Claude to start…' : 'No messages could be read for this session.'));
+  const who = { claude: 'Claude', tool: 'Step', you: 'You', start: '' };
+  for (const l of lines) {
+    const row = el('div', 'lv ' + l.who);
+    if (who[l.who]) row.append(el('span', 'lw', who[l.who]));
+    row.append(el('span', 'lt', l.text));
+    pane.append(row);
+  }
+  wrap.append(pane);
+  return wrap;
+}
+
 function renderDetail(s, force) {
   const box = $('detail');
   const c = s.cards.find((x) => x.number === selected);
-  const sig = JSON.stringify([c, s.adoUrl, s.working, s.mode]);
+  const sig = JSON.stringify([c && { ...c, closes_in_s: Math.floor((c.closes_in_s || 0) / 60) }, s.adoUrl, s.working, s.mode]);   // the countdown is drawn by clocks(), so the box is not rebuilt every few seconds
   if (!force && sig === detailSig) return;
   if (!force && document.activeElement && document.activeElement.tagName === 'TEXTAREA' && box.contains(document.activeElement)) return;   // never redraw under a half-typed answer
+  const oldLive = box.querySelector('.live');
+  const keepScroll = oldLive && selectedAtRender === selected ? { top: oldLive.scrollTop, end: oldLive.scrollTop + oldLive.clientHeight >= oldLive.scrollHeight - 8 } : null;
+  selectedAtRender = selected;
   detailSig = sig;
   box.replaceChildren();
   const head = el('div', 'section-head'); head.append(el('h3', '', 'Work item details'), chip(c ? 'Selected' : 'None', 'blue'));
@@ -313,31 +343,58 @@ function renderDetail(s, force) {
   if (c.type) chips.append(chip(c.type, 'gray'));
   box.append(chips, el('div', 'detail-sep'));
 
-  const br = el('div'); br.append(el('div', 'eyebrow', 'Branch'), el('div', 'tiny', c.branch || 'Not created')); br.lastChild.style.cssText = 'margin-top:4px;word-break:break-word;color:var(--text)';
-  box.append(br);
+  // everything the table has to shorten is shown in full here
+  const d0 = dev(c, s);
+  const facts = el('dl', 'facts');
+  const fact = (k, v, mono) => { if (!v) return; facts.append(el('dt', '', k), el('dd', mono ? 'mono' : '', v)); };
+  fact('Status', d0[0]);
+  fact('Details', d0[2] || c.links || '');
+  if (blocked(c) && c.reason && c.reason !== d0[2]) fact('Reason', c.reason);
+  fact('Type', c.type); fact('ADO state', c.ado_state);
+  fact('Repo', c.repo); fact('Branch', c.branch || 'Not created', true);
+  fact('Last updated', c.updated_at ? new Date(c.updated_at).toLocaleString() : '');
+  box.append(facts);
+  box.append(boardSection(c, s));
   if (c.session_id) {
-    const se = el('div'); se.append(el('div', 'eyebrow', 'Claude session'));
-    const r = btn('Copy resume command', 'small secondary', `Copy: claude --resume ${c.session_id}`); r.style.marginTop = '4px';
-    r.onclick = () => copy(`claude --resume ${c.session_id}`, r);
-    se.append(r); box.append(se);
+    const cmd = `claude --resume ${c.session_id}`;
+    const se = el('div', 'session');
+    const sh = el('div', 'section-head'); sh.append(el('div', 'eyebrow', 'Claude session'));
+    const [slabel, stone] = SESSION_LABEL[c.session] || SESSION_LABEL.closed;
+    sh.append(chip(slabel, stone)); se.append(sh);
+    if (typeof c.closes_in_s === 'number') { const t = el('div', 'tiny', '', 'The session closes when nobody answers in time (Settings, Work Manager)'); t.dataset.closesAt = String(Date.now() + c.closes_in_s * 1000); se.append(t); }
+    const lv = liveView(c); se.append(lv);
+    const idl = el('div', 'sid'); idl.append(el('code', '', c.session_id, c.session_id));
+    const ci = btn('Copy ID', 'small secondary', 'Copy the session id'); ci.onclick = () => copy(c.session_id, ci);
+    idl.append(ci);
+    const cl = el('div', 'sid'); cl.append(el('code', '', cmd, cmd));
+    const cc = btn('Copy command', 'small secondary', 'Copy the command, then paste it in a terminal to open this session'); cc.onclick = () => copy(cmd, cc);
+    cl.append(cc);
+    se.append(idl, cl, el('div', 'tiny', 'Run the command in the repo folder to open this session yourself.'));
+    box.append(se);
+    const pane = lv.querySelector('.live');
+    if (keepScroll && !keepScroll.end) pane.scrollTop = keepScroll.top; else pane.scrollTop = pane.scrollHeight;
   }
-  box.append(el('div', 'detail-sep'), el('div', 'eyebrow', 'Progress so far'));
-  const w = c.work;
+  box.append(el('div', 'detail-sep'), el('div', 'eyebrow', 'What it did'));
+  const w = c.work, steps = c.activity || [];
   if (c.state === 'Running') {
     const idx = Math.max(0, PHASES.findIndex((p) => p.id === c.phase));
-    const ol = el('ol', 'detail-list');
-    PHASES.slice(0, idx + 1).forEach((p, i) => ol.append(el('li', '', i < idx ? `${p.name} (done)` : `${p.name}: ${p.hint}`)));
-    box.append(ol);
+    box.append(el('div', 'tiny', `${PHASES[idx].name}: ${PHASES[idx].hint}`));
     const since = Date.parse(c.run_at);
     if (Number.isFinite(since)) { const t = el('div', 'elapsed', '00:00:00', 'Time since this run started'); t.dataset.runAt = String(since); box.append(t); }
-  } else if (w && w.commits && w.commits.length) {
+  }
+  if (steps.length) {                                   // read from the session's transcript on this computer: no tokens used
+    const ol = el('ol', 'detail-list steps'); for (const l of steps) ol.append(el('li', '', l)); box.append(ol);
+  } else if (c.state !== 'Running') {
+    box.append(el('div', 'tiny', c.session_id ? 'No steps could be read for this session.' : 'Nothing done on this card yet.'));
+  }
+  if (w && w.commits && w.commits.length) {
     box.append(el('div', 'tiny', `${w.commits.length} commit(s) on ${c.branch} in ${w.repo}${w.pushed ? ' · pushed' : ' · not pushed yet'}` + (w.uncommitted ? ` · ${w.uncommitted} uncommitted file(s)` : '')));
     const ul = el('ol', 'detail-list'); for (const l of w.commits) ul.append(el('li', '', l)); box.append(ul);
     if (w.file_count) box.append(el('div', 'tiny', `${w.file_count} file(s) changed`), el('pre', 'files', w.files.join('\n') + (w.file_count > w.files.length ? `\n… and ${w.file_count - w.files.length} more` : '')));
-  } else {
-    box.append(el('div', 'tiny', w ? `No commits on ${c.branch} yet.` : c.state === 'Done' ? (c.summary || 'Finished.') : 'Nothing done on this card yet.'));
+  } else if (w && c.state !== 'Running') {
+    box.append(el('div', 'tiny', `No commits on ${c.branch} yet.`));
   }
-  if (c.output) box.append(el('div', 'tiny', "Claude's last message"), el('pre', 'out', c.output));
+  if (c.output && blocked(c)) box.append(el('div', 'tiny', "Claude's last message"), el('pre', 'out', c.output));   // the question, when it is waiting for you
 
   box.append(el('div', 'detail-sep'), el('div', 'eyebrow', 'Permission / intervention'));
   const perm = el('div', 'permission-box');
@@ -345,11 +402,13 @@ function renderDetail(s, force) {
     perm.append(chip(c.state === 'Failed' ? (c.waiting_for || 'Failed') : (c.waiting_for || 'Needs you'), c.state === 'Failed' ? 'red' : 'amber'));
     if (c.action) perm.append(el('div', 'hint', c.action));
     const why = c.summary || c.reason || ''; if (why) perm.append(el('pre', 'why', why));
-    const can = c.workable !== false && !!c.session_id && !c.answer_pending;
+    const shut = c.state === 'NeedsInput' && c.session === 'closed';
+    const can = c.workable !== false && !!c.session_id && !c.answer_pending && !shut;
     if (c.answer_pending) perm.append(el('div', 'tiny', 'Answer sent. This card runs next, one card at a time.'));
+    else if (shut) perm.append(el('div', 'tiny', 'This session was closed because it waited too long for an answer, so it is read-only here. Copy the resume command above and continue it in a terminal, or use Retry to run the card again.'));
     else if (!c.session_id) perm.append(el('div', 'tiny', 'There is no Claude session to continue (it failed before starting). Use Retry to run it again.'));
     else if (c.workable === false) perm.append(el('div', 'tiny', 'This card is no longer open for you in Azure DevOps.'));
-    const ta = el('textarea', 'field'); ta.placeholder = 'Type your answer or instruction. Claude resumes this same session with it.';
+    const ta = el('textarea', 'field'); ta.placeholder = shut ? 'Session closed (read-only)' : 'Type your answer to Claude’s question.';
     ta.value = drafts.get(c.number) || ''; ta.disabled = !can; ta.rows = 4;
     ta.oninput = () => { drafts.set(c.number, ta.value); refreshMulti(); };
     const send = btn('Send & continue', 'small primary', 'Resumes the Claude session with your answer, then checks and pushes the branch as usual'); send.disabled = !can;
@@ -363,13 +422,14 @@ function renderDetail(s, force) {
     perm.append(chip(c.state === 'Running' ? 'Working' : 'No intervention required', c.state === 'Running' ? 'blue' : 'green'));
     perm.append(el('div', '', c.state === 'Running' ? 'Claude is working on this card. You will be asked here if it needs you.' : (d[2] || d[0])));
     perm.lastChild.style.marginTop = '7px';
+    if (c.state === 'Running') { const stop = btn('Stop', 'small secondary', 'Stop this run now; the card stays in the list'); stop.style.marginTop = '8px'; stop.onclick = async () => { if (!confirm(`Stop card #${c.number}?`)) return; stop.disabled = true; await api.act(c.number, 'stop'); setTimeout(tick, 1500); }; perm.append(stop); }
   }
   box.append(perm);
 }
 
 /* ===================== collage: compact work panel ===================== */
 function renderCompact(s, force) {
-  const sig = JSON.stringify([s.cards.slice(0, 40).map((c) => [c.number, c.title, c.state, c.ado_state]), selected, s.running, s.on, s.working, s.pollPending, s.configured, s.adoUrl, s.counts]);
+  const sig = JSON.stringify([s.cards.slice(0, 40).map((c) => [c.number, c.title, c.state, c.ado_state]), selected, s.running, s.on, s.working, s.pollPending, s.configured, s.adoUrl, s.counts, filters]);
   if (!force && sig === compactSig) { clocks(); return; }
   compactSig = sig;
   const box = $('cWork'); box.replaceChildren();
@@ -383,11 +443,11 @@ function renderCompact(s, force) {
   }
   const m = el('div'); m.style.cssText = 'display:flex;gap:14px;flex-wrap:wrap;margin-top:13px';
   const mk = (label, id, cls) => { const d = el('div', 'metric'); d.style.cssText = 'padding:0;border:0;min-width:90px'; const st = el('strong', cls || '', '--:--:--'); st.id = id; d.append(el('div', 'eyebrow', label), st); m.append(d); };
-  mk('NEXT POLL', 'c_next', 'countdown'); mk('LAST POLL', 'c_last');
+  mk('NEXT SYNC', 'c_next', 'countdown'); mk('LAST SYNC', 'c_last');
   const it = el('div', 'metric'); it.style.cssText = 'padding:0;border:0;min-width:90px'; it.append(el('div', 'eyebrow', 'MY WORK ITEMS'), el('strong', '', $('itemCount').textContent)); m.append(it);
   box.append(m);
   const bar = el('div'); bar.style.cssText = 'display:flex;gap:7px;margin-top:10px';
-  const poll = btn(s.pollPending ? 'Polling…' : '↻ Poll', 'small', '', async () => { poll.disabled = true; await api.pollNow(); tick(); }); poll.disabled = !s.running || s.pollPending;
+  const poll = btn(s.pollPending ? 'Refreshing…' : '↻ Refresh', 'small', '', async () => { poll.disabled = true; await api.pollNow(); tick(); }); poll.disabled = !s.running || s.pollPending;
   const board = btn('↗ ADO board', 'small secondary', '', () => s.adoUrl && api.open(`${s.adoUrl}/_boards`)); board.disabled = !s.adoUrl;
   bar.append(poll, board); box.append(bar);
   box.append(el('div', 'tiny', 'Recent cards')); box.lastChild.style.marginTop = '10px';
@@ -413,13 +473,14 @@ function renderCompact(s, force) {
 /* ===================== clocks, header and refresh ===================== */
 function clocks() {
   const s = cur; if (!s) return;
+  for (const e of document.querySelectorAll('[data-closes-at]')) { const ms = Number(e.dataset.closesAt) - Date.now(); e.textContent = ms > 0 ? `Closes in ${hms(ms)} if not answered` : 'Closing…'; }
   for (const e of document.querySelectorAll('[data-run-at]')) e.textContent = hms(Date.now() - Number(e.dataset.runAt));
   const since = Date.now() - seenAt;               // time since the snapshot arrived
   let nextText, nextTitle;
   if (!s.running || !s.on || !s.nextPoll) { nextText = '--:--:--'; nextTitle = !s.running ? 'Work Manager is not running' : !s.on ? 'Paused: the Work Manager is off' : 'Starting'; }
-  else { nextText = hms(s.nextPoll - (s.now + since)); nextTitle = 'Time until the next automatic poll'; }
+  else { nextText = hms(s.nextPoll - (s.now + since)); nextTitle = 'Time until the next automatic sync with Azure DevOps'; }
   const lp = s.lastPoll;
-  let lastText = '--:--:--', lastTitle = 'No poll yet', bad = false;
+  let lastText = '--:--:--', lastTitle = 'No sync yet', bad = false;
   if (lp) {
     bad = !lp.ok;
     lastText = lp.ok ? new Date(lp.at).toLocaleTimeString([], { hour12: false }) : 'Failed';
@@ -435,6 +496,7 @@ const PILL = { off: ['gray', 'Work Manager off'], bad: ['red', 'Work Manager not
 function setPill(kind, text) { const p = $('pill'); p.className = 'status-chip ' + PILL[kind][0]; p.textContent = text || PILL[kind][1]; }
 function render(s) {
   cur = s; seenAt = Date.now();
+  if (s && s.version) $('footVer').textContent = 'v' + s.version;
   if (!s) { setPill('bad', 'Work Manager not linked'); return; }
   const unconfigured = s.configured === false;       // nothing is shown until it is set up in Settings
   $('notConfigured').hidden = !unconfigured; $('dash').hidden = unconfigured;
@@ -447,7 +509,7 @@ function render(s) {
   if (!s.running) setPill('bad'); else if (!s.on) setPill('off'); else setPill(s.working ? 'working' : 'on');
   clocks();
   $('pollNow').disabled = !s.running || s.pollPending;
-  $('pollNow').textContent = s.pollPending ? '↻ Polling…' : '↻ Poll latest';
+  $('pollNow').textContent = s.pollPending ? '↻ Refreshing…' : '↻ Refresh';
   $('board').disabled = !s.adoUrl;
   renderStats(s);
   renderTable(s);
@@ -457,6 +519,7 @@ function render(s) {
 }
 
 async function tick() {
+  if (gated) return;
   try { render(await api.get()); } catch { /* window closing */ }
   loadMusic();
 }
@@ -564,9 +627,55 @@ api.music.languages().then((ls) => {
   for (const id of ['mlang', 'c_mlang']) for (const l of ls) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.label; $(id).append(o); }
 });
 
+/* ===================== sign-in gate: asked first, every time the app starts ===================== */
+let gated = true, creating = false, hasUser = true;
+function setGate(on) {
+  gated = on;
+  document.body.classList.toggle('gated', on);
+  $('gate').hidden = !on;
+  for (const e of document.body.children) if (e.id !== 'gate' && e.tagName !== 'SCRIPT') e.inert = on;
+}
+function drawGate() {
+  $('gateSub').textContent = creating ? 'Create your account' : 'Sign in to continue';
+  $('gId').placeholder = creating ? 'Username or email' : 'ID or email';
+  $('gPw2').hidden = !creating;
+  $('gGo').textContent = creating ? 'Create account' : 'Sign in';
+  $('gateTabs').hidden = hasUser;   // "Create account" is offered only until the one user account exists
+  $('gtIn').className = creating ? '' : 'sel'; $('gtNew').className = creating ? 'sel' : '';
+  $('gMsg').textContent = '';
+}
+async function openGate() {
+  setGate(true);
+  const s = await window.settings.session.get().catch(() => null);
+  if (s && s.role && s.role !== 'none') { await enter(); return; }
+  hasUser = !s || s.hasUser !== false; creating = false;
+  drawGate(); $('gId').focus();
+}
+async function enter() {
+  setGate(false);
+  const p = await window.uiPrefs.get().catch(() => null);
+  if (p) prefs = { ...prefs, ...p };
+  applyLayout(); tick();
+}
+$('gtIn').onclick = () => { creating = false; drawGate(); $('gId').focus(); };
+$('gtNew').onclick = () => { creating = true; drawGate(); $('gId').focus(); };
+$('gateForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const id = $('gId').value, pw = $('gPw').value;
+  if (creating && pw !== $('gPw2').value) { $('gMsg').textContent = 'The two passwords do not match.'; return; }
+  $('gGo').disabled = true;
+  const r = creating ? await window.settings.session.createAccount(id, pw) : await window.settings.session.signIn(id, pw);
+  $('gGo').disabled = false; $('gPw').value = ''; $('gPw2').value = '';
+  if (!r.ok) { $('gMsg').textContent = r.error; return; }
+  $('gId').value = ''; await enter();
+};
+window.openGate = openGate;
+/* signing out (from Settings) brings the gate back */
+if (window.__TAURI__) window.__TAURI__.event.listen('ui', (e) => { if (e.payload && e.payload.role === 'none' && !gated) openGate(); });
+
 /* ===================== start ===================== */
 buildHead();
 applyLayout();
-tick();
+openGate();
 setInterval(tick, 3000);
 setInterval(clocks, 1000);

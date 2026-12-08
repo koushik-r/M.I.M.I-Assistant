@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mimi",
+  "productName": "Work Management",
   "version": "1.2.0",
-  "identifier": "local.mimi.companion",
+  "identifier": "local.workmanagement.app",
   "build": {
     "frontendDist": "../web"
   },
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Mimi",
+        "title": "Work Management",
         "url": "index.html",
         "transparent": true,
         "decorations": false,
@@ -31,7 +31,7 @@
     "active": true,
     "publisher": "Koushik R",
     "copyright": "Copyright (c) 2026 Koushik R",
-    "shortDescription": "Mimi desktop companion and Azure DevOps Work Manager",
+    "shortDescription": "Work Management: Azure DevOps card Work Manager",
     "homepage": "https://github.com/koushik-r/M.I.M.I-Assistant",
     "targets": [
       "nsis"
@@ -45,7 +45,7 @@
       }
     },
     "resources": {
-      "../../server/target/release/mimi-work-manager.exe": "mimi-work-manager.exe"
+      "../../server/target/release/work-manager.exe": "work-manager.exe"
     }
   }
 }

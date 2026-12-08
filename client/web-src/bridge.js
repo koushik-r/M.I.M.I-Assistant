@@ -1,4 +1,11 @@
 (() => {
+  // Keep casual poking out of the pages: no right-click menu (except to paste in text boxes), no F12 / inspect / view-source shortcuts.
+  // The developer can still copy text normally. This is a speed bump; the real checks run in the Rust code.
+  addEventListener('contextmenu', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); });
+  addEventListener('keydown', (e) => {
+    const k = (e.key || '').toLowerCase();
+    if (k === 'f12' || (e.ctrlKey && e.shiftKey && 'ijc'.includes(k)) || (e.ctrlKey && k === 'u')) e.preventDefault();
+  }, true);
   const T = window.__TAURI__;
   if (!T) return;
   const { invoke } = T.core, { listen } = T.event;
@@ -44,11 +51,12 @@
   const setOn = (on) => invoke('work_manager_set', { on });
   const setMode = (mode) => invoke('work_manager_mode', { mode });
   const setPollMinutes = (m) => invoke('work_manager_pollminutes', { m });
+  const setIdleMinutes = (m) => invoke('work_manager_idleminutes', { m });
   const setCompanion = (on) => invoke('work_manager_companion', { on });
 
   window.workManager = {
     get: call('work_manager_get'),
-    setOn, setMode, setPollMinutes, setCompanion, music,
+    setOn, setMode, setPollMinutes, setIdleMinutes, setCompanion, music,
     copy: (text) => invoke('work_manager_copy', { text }),
     act: (number, kind) => invoke('work_manager_act', { number, kind }),
     pollNow: call('work_manager_pollnow'),
@@ -70,6 +78,7 @@
     deleteData: (workData) => invoke('app_data_delete', { workData: !!workData }),
     update: { check: call('update_check'), install: call('update_install') },
     folder: (title) => invoke('settings_folder', { title }),
+    session: { get: call('session_get'), signIn: (id, password) => invoke('sign_in', { id, password }), createAccount: (name, password) => invoke('create_account', { name, password }), signOut: () => invoke('sign_out'), saveUser: (name, password) => invoke('user_save', { name, password }) },
     workManagerConfig: {
       save: (values) => invoke('wm_save', { values }),
       setPat: (token) => invoke('wm_pat', { token }),
@@ -82,7 +91,7 @@
       save: (rows) => invoke('services_save', { rows }),
     },
     music: { languages: music.languages, search: music.search, add: music.add, remove: music.remove, clear: music.clear, play: music.play, cmd: music.cmd },
-    workManager: { setOn, setMode, setPollMinutes, setCompanion },
+    workManager: { setOn, setMode, setPollMinutes, setIdleMinutes, setCompanion },
   };
 
   window.uiPrefs = {

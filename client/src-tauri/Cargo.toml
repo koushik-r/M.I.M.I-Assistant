@@ -1,8 +1,8 @@
 [package]
-name = "mimi-app"
+name = "work-management"
 version = "1.2.0"
 edition = "2021"
-description = "Mimi desktop companion"
+description = "Work Management desktop app"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

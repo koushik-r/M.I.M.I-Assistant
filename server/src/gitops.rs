@@ -123,6 +123,16 @@ pub fn count_commits(path: &str, base_sha: &str, branch: &str) -> Result<i64> {
     Ok(git(path, &["rev-list", "--count", &format!("{base_sha}..refs/heads/{branch}")], true)?.parse()?)
 }
 
+/// A plain description of a finished branch, built from git alone (no model call): its commit subjects and how many files changed.
+pub fn branch_summary(path: &str, base: &str, branch: &str) -> Option<String> {
+    let (b, h) = (format!("refs/heads/{base}"), format!("refs/heads/{branch}"));
+    let subjects = git(path, &["log", "--format=%s", "--max-count=10", "--reverse", &format!("{b}..{h}")], false).ok()?;
+    let subjects: Vec<&str> = subjects.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if subjects.is_empty() { return None; }
+    let files = git(path, &["diff", "--name-only", &format!("{b}...{h}")], false).map(|o| o.lines().count()).unwrap_or(0);
+    Some(format!("{} commit(s), {} file(s) changed: {}", subjects.len(), files, subjects.join("; ")))
+}
+
 pub fn push_branch(path: &str, branch: &str) -> Result<()> {
     if !BRANCH_RE.is_match(branch) || PROTECTED_BRANCHES.contains(&branch) {
         bail!("refusing to push unexpected branch name: {}", crate::util::quoted(branch));

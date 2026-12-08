@@ -1,11 +1,11 @@
 [package]
-name = "mimi-work-manager"
+name = "work-manager"
 version = "0.1.0"
 edition = "2021"
-description = "Mimi's Azure DevOps card Work Manager "
+description = "Work Management: Azure DevOps card Work Manager"
 
 [[bin]]
-name = "mimi-work-manager"
+name = "work-manager"
 path = "src/main.rs"
 
 [dependencies]

@@ -115,7 +115,9 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
     if let Err(e) = gitops::push_branch(&path, &plan.branch) {
         return Ok(Outcome { repo, base: v.base, session_id: Some(res.session_id), ..Outcome::new("Failed", format!("push failed: {e}")) });
     }
-    let mut summary = reply.summary + &if v.note.is_empty() { String::new() } else { format!(" [{}]", v.note) };
+    // Without a pull request there is nothing to write up: describe the branch from git instead of trusting a recap from the session.
+    let from_git = if cfg.open_pr { None } else { v.base.as_deref().and_then(|b| gitops::branch_summary(&path, b, &plan.branch)) };
+    let mut summary = from_git.unwrap_or(reply.summary) + &if v.note.is_empty() { String::new() } else { format!(" [{}]", v.note) };
     if cfg.open_pr {
         // The branch is pushed and verified. A pull request that cannot be opened is reported, but never fails the card.
         let note = match v.base.as_deref() {

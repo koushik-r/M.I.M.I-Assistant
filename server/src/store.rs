@@ -5,8 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const BEGIN: &str = "######## MIMI DATA (managed automatically by the Work Manager; do not edit while Mimi is running) ########";
-const END: &str = "######## END MIMI DATA ########";
+const BEGIN: &str = "######## WORK MANAGEMENT DATA (managed automatically by the Work Manager; do not edit while the app is running) ########";
+const END: &str = "######## END WORK MANAGEMENT DATA ########";
+const OLD_END: &str = "######## END MIMI DATA ########";   // files written before the rename
 
 #[derive(Default, Clone, PartialEq)]
 pub struct Data {
@@ -69,6 +70,7 @@ fn card_pairs(c: &CardRow) -> Vec<(&'static str, Option<String>)> {
         ("ado_state", s(&c.ado_state)),
         ("needs", s(&c.needs)),
         ("links", s(&c.links)),
+        ("info", s(&c.info)),
         ("output", s(&c.output)),
         ("phase", s(&c.phase)),
         ("run_at", s(&c.run_at)),
@@ -102,6 +104,7 @@ fn card_from(m: &HashMap<String, String>) -> Option<CardRow> {
         ado_state: s("ado_state"),
         needs: s("needs"),
         links: s("links"),
+        info: s("info"),
         output: s("output"),
         phase: s("phase"),
         run_at: s("run_at"),
@@ -112,11 +115,11 @@ fn card_from(m: &HashMap<String, String>) -> Option<CardRow> {
 impl Doc {
     pub fn parse(text: &str) -> Doc {
         let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
-        let Some(end) = text.find(END) else {
+        let (end, end_len) = match text.find(END).map(|i| (i, END.len())).or_else(|| text.find(OLD_END).map(|i| (i, OLD_END.len()))) { Some(x) => x, None => {
             return Doc { log: text, data: Data { next_id: 1, ..Default::default() }, ..Default::default() }; // old summary.txt: all log, no queue yet
-        };
+        } };
         let head = &text[..end];
-        let mut log = text[end + END.len()..].to_string();
+        let mut log = text[end + end_len..].to_string();
         if log.starts_with('\n') {
             log.remove(0);
         }

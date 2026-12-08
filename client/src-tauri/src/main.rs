@@ -7,6 +7,8 @@ mod ctx;
 mod music;
 mod server;
 mod store;
+mod unlock;
+mod devcreds;
 mod update;
 mod watch;
 mod wm;
@@ -40,8 +42,10 @@ struct LibraryView {
 }
 
 pub(crate) fn user_dir() -> PathBuf {
-    std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(".")).join("Mimi")
+    wm::app_folder(&std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(".")))
 }
+
+fn dev_on(app: &AppHandle) -> bool { app.try_state::<Arc<ctx::Ctx>>().map_or(false, |c| c.dev_mode()) }
 
 fn view(lib: &Library) -> LibraryView { LibraryView { active: lib.active.clone(), items: lib.items.clone() } }
 
@@ -115,10 +119,11 @@ pub(crate) fn fit_overlay(app: &AppHandle) {
 }
 
 #[tauri::command]
-fn companions_list(st: State<Arc<App>>) -> LibraryView { view(&st.store.load()) }
+fn companions_list(app: AppHandle, st: State<Arc<App>>) -> LibraryView { if !dev_on(&app) { return LibraryView { active: String::new(), items: vec![] }; } view(&st.store.load()) }
 
 #[tauri::command]
 fn companion_import(app: AppHandle, st: State<Arc<App>>, request: Request) -> Result<Item, String> {
+    if !dev_on(&app) { return Err("not allowed".into()); }
     let InvokeBody::Raw(bytes) = request.body() else { return Err("No file received".into()) };
     let name = request.headers().get("x-file-name").and_then(|v| v.to_str().ok()).map(|s| s.to_string()).unwrap_or_default();
     let _g = st.lock.lock().map_err(|_| "busy".to_string())?;
@@ -129,6 +134,7 @@ fn companion_import(app: AppHandle, st: State<Arc<App>>, request: Request) -> Re
 
 #[tauri::command]
 fn companion_select(app: AppHandle, st: State<Arc<App>>, id: Option<String>) -> Result<LibraryView, String> {
+    if !dev_on(&app) { return Err("not allowed".into()); }
     let _g = st.lock.lock().map_err(|_| "busy".to_string())?;
     let lib = st.store.select(id.as_deref())?;
     announce(&app, &lib);
@@ -137,6 +143,7 @@ fn companion_select(app: AppHandle, st: State<Arc<App>>, id: Option<String>) -> 
 
 #[tauri::command]
 fn companion_remove(app: AppHandle, st: State<Arc<App>>, id: String) -> Result<LibraryView, String> {
+    if !dev_on(&app) { return Err("not allowed".into()); }
     let _g = st.lock.lock().map_err(|_| "busy".to_string())?;
     let lib = st.store.remove(&id)?;
     announce(&app, &lib);
@@ -145,6 +152,7 @@ fn companion_remove(app: AppHandle, st: State<Arc<App>>, id: String) -> Result<L
 
 #[tauri::command]
 fn companion_tune(app: AppHandle, st: State<Arc<App>>, id: String, scale: f64, offset_y: f64) -> Result<LibraryView, String> {
+    if !dev_on(&app) { return Err("not allowed".into()); }
     let _g = st.lock.lock().map_err(|_| "busy".to_string())?;
     let lib = st.store.tune(&id, scale, offset_y)?;
     announce(&app, &lib);
@@ -152,9 +160,10 @@ fn companion_tune(app: AppHandle, st: State<Arc<App>>, id: String, scale: f64, o
 }
 
 #[tauri::command]
-fn companion_read(st: State<Arc<App>>, id: String) -> Result<Response, String> { st.store.read(&id).map(Response::new) }
+fn companion_read(app: AppHandle, st: State<Arc<App>>, id: String) -> Result<Response, String> { if !dev_on(&app) { return Err("not allowed".into()); } st.store.read(&id).map(Response::new) }
 
 pub(crate) fn open_companions(app: &AppHandle) {
+    if !dev_on(app) { return; }
     if let Some(w) = app.get_webview_window("companions") { let _ = w.show(); let _ = w.set_focus(); return; }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {   // not on the main thread: building a window from a menu handler can deadlock
@@ -170,7 +179,7 @@ fn main() {
     let state = Arc::new(App { store: Companions::new(&user_dir()), lock: Mutex::new(()) });
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(c) = app.try_state::<Arc<ctx::Ctx>>() { c.set_power(true); }
+            if let Some(c) = app.try_state::<Arc<ctx::Ctx>>() { if c.dev_mode() { c.set_power(true); } else { cmds::open_status(c.inner()); } }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -186,10 +195,10 @@ fn main() {
             cmds::music_volume, cmds::settings_open, cmds::settings_close, cmds::settings_get, cmds::settings_save, cmds::settings_pref,
             cmds::settings_folder, cmds::services_pick, cmds::services_save, cmds::repos_scan, cmds::wm_save, cmds::wm_pat, cmds::wm_start,
             cmds::wm_stop, cmds::wm_restart, cmds::az_login, cmds::az_status, cmds::ui_get, cmds::ui_set, cmds::work_manager_get,
-            cmds::work_manager_pollminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
+            cmds::work_manager_pollminutes, cmds::work_manager_idleminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
             cmds::work_manager_answer, cmds::music_get, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
-            cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
+            cmds::session_get, cmds::sign_in, cmds::create_account, cmds::sign_out, cmds::user_save, cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -199,7 +208,7 @@ fn main() {
             match config.start_state.as_str() { "on" => { store.state.insert("on".into(), serde_json::json!(true)); } "off" => { store.state.insert("on".into(), serde_json::json!(false)); } _ => {} }
             let wm_config = wm::WmConfig::new(&dir);
             let events_file = if config.events_file.is_empty() { wm_config.data_dir().join("events.jsonl").to_string_lossy().into_owned() } else { config.events_file.clone() };
-            let (port, hotkey, auto_start) = (config.port, config.hotkey.clone(), config.auto_start_work_manager);
+            let (port, hotkey, auto_start) = (config.port, config.hotkey.clone(), true);   // the Work Manager always starts with the app (no setting)
             let ctx = Arc::new(ctx::Ctx {
                 app: handle.clone(), music: music::Music::new(&dir, store.state.get("music")), store: Mutex::new(store),
                 config: Mutex::new(config), music_state: Mutex::new(serde_json::json!({ "playing": false, "title": "", "count": 0 })),
@@ -208,6 +217,7 @@ fn main() {
             });
             app.manage(ctx.clone());
             ctx.create_tray()?;
+            cmds::open_status(&ctx);   // the window opens at every start, and its first screen is the sign-in
             if !hotkey.is_empty() { if let Err(e) = cmds::apply_hotkey(&handle, "", &hotkey) { eprintln!("{e}"); } }
             server::start(ctx.clone(), port);
             watch::start(ctx.clone(), events_file);
@@ -241,5 +251,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("Mimi failed to start");
+        .expect("Work Management failed to start");
 }

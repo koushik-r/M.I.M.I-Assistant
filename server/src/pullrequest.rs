@@ -58,7 +58,7 @@ pub fn pr_body(branch: &str, base: &str, number: i64, title: &str, summary: &str
         "sourceRefName": format!("refs/heads/{branch}"),
         "targetRefName": format!("refs/heads/{base}"),
         "title": head_chars(&format!("#{number} {}", title.trim()), 400),
-        "description": head_chars(&format!("Opened by Mimi's Work Manager for card #{number}.\n\n{}", summary.trim()), 4000),
+        "description": head_chars(&format!("Opened by the Work Management app for card #{number}.\n\n{}", summary.trim()), 4000),
         "workItemRefs": [{ "id": number.to_string() }],
     })
 }

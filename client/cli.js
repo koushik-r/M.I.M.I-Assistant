@@ -11,4 +11,4 @@ const run = {
 }[cmd];
 
 if (!run) { console.log('Usage: node cli.js on|off|status|quit'); process.exit(1); }
-run().then((r) => r.text()).then(console.log).catch(() => { console.error('Mimi is not running.'); process.exit(1); });
+run().then((r) => r.text()).then(console.log).catch(() => { console.error('Work Management is not running.'); process.exit(1); });

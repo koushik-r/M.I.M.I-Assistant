@@ -45,6 +45,40 @@ pub fn get_poll_minutes(cfg: &Config) -> i64 {
     }
 }
 
+/// Minutes a card may wait for your answer before its session is closed (0 = never). The Settings page can change it without a restart.
+pub fn get_idle_minutes(cfg: &Config) -> i64 {
+    match fs::read_to_string(cfg.data_dir.join("idle_timeout.txt")).ok().and_then(|s| s.trim().parse::<i64>().ok()) {
+        Some(v) if (0..=525_600).contains(&v) => v,
+        _ => cfg.idle_timeout_minutes,
+    }
+}
+
+pub const CLOSED: &str = "closed";
+
+/// Seconds since an ISO timestamp (None when it cannot be read).
+pub fn age_secs(iso: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(iso).ok().map(|t| chrono::Utc::now().timestamp() - t.timestamp())
+}
+
+/// A waiting card is "open" until it has gone unanswered for the idle timeout.
+pub fn is_closed(cfg: &Config, c: &crate::queue::CardRow) -> bool {
+    if c.state != "NeedsInput" { return false; }
+    if c.phase == CLOSED { return true; }
+    let mins = get_idle_minutes(cfg);
+    mins > 0 && age_secs(&c.updated_at).map_or(false, |a| a >= mins * 60)
+}
+
+/// Closes the session of every card that has waited too long for an answer, and says so in the summary file.
+pub fn close_idle(cfg: &Config, queue: &Queue) {
+    let Ok(all) = queue.all() else { return };
+    for c in all.iter().filter(|c| c.state == "NeedsInput" && c.phase != CLOSED && is_closed(cfg, c)) {
+        if queue.set_state(c.id, "NeedsInput", Upd { expect: Some("NeedsInput"), phase: Some(CLOSED), ..Default::default() }).unwrap_or(false) {
+            info!("card {}: session closed after {} min without an answer", c.number, get_idle_minutes(cfg));
+            SummaryWriter::new(&cfg.summary_file).action(c.number, &format!("Session closed after {} min without an answer; resume it outside the app to continue", get_idle_minutes(cfg)));
+        }
+    }
+}
+
 fn sorted_entries(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut v: Vec<_> = fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
     v.sort();
@@ -67,6 +101,11 @@ pub fn consume_actions(cfg: &Config, queue: &Queue) {
             "remove" => queue.remove(n).map(|_| ()),
             "stop" => continue, // picked up by the running Claude call itself; leave the file for it
             "answer" => {
+                if queue.all().map_or(false, |a| a.iter().any(|c| c.number == n && is_closed(cfg, c))) {
+                    info!("card {n}: the answer was not used; its session is closed (resume it outside the app)");
+                    let _ = fs::remove_file(&f);
+                    continue;
+                }
                 let text = fs::read(&f).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
                 queue.give_answer(n, &text, &cfg.work_states)
             }
@@ -78,7 +117,11 @@ pub fn consume_actions(cfg: &Config, queue: &Queue) {
             }
         };
         match res {
-            Ok(()) => info!("card {n}: {kind} requested by you"),
+            Ok(()) => {
+                info!("card {n}: {kind} requested by you");
+                let what = match kind { "remove" => "Removed by you", "skip" => "Skipped by you", "retry" => "Retried by you", "answer" => "Answer sent by you", _ => "" };
+                if !what.is_empty() { SummaryWriter::new(&cfg.summary_file).action(n, what); }
+            }
             Err(e) => info!("{kind} for card {n} ignored: {e}"),
         }
         let _ = fs::remove_file(&f);
@@ -98,7 +141,10 @@ pub fn consume_approvals(cfg: &Config, queue: &Queue) {
         };
         let off = f.extension().map_or(false, |e| e == "off");
         match queue.approve(n, !off, &cfg.work_states) {
-            Ok(()) => info!("card {n} {} by you", if off { "unapproved" } else { "approved" }),
+            Ok(()) => {
+                info!("card {n} {} by you", if off { "unapproved" } else { "approved" });
+                SummaryWriter::new(&cfg.summary_file).action(n, if off { "Start cancelled by you" } else { "Started by you" });
+            }
             Err(e) => info!("approval for card {n} ignored: {e}"),
         }
         let _ = fs::remove_file(&f);
@@ -206,6 +252,7 @@ pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dy
             break;
         }
         consume_actions(cfg, queue); // your Retry/Skip clicks from the companion
+        close_idle(cfg, queue);
         let blockers = queue.blockers()?;
         if !blockers.is_empty() && cfg.on_block == "halt" {
             let b = &blockers[0];
@@ -282,7 +329,7 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
     let mut last_poll = Value::Null;
     let mut interval = get_poll_minutes(&cfg);
     loop {
-        cfg = crate::services::refresh(&cfg); // services added/disabled in Mimi's Settings apply on the next tick
+        cfg = crate::services::refresh(&cfg); // services added/disabled in Settings apply on the next tick
         let new_iv = get_poll_minutes(&cfg);
         if new_iv != interval {
             interval = new_iv;
@@ -291,7 +338,7 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
                 next_poll = (base + interval as f64 * 60.0).max(epoch_secs());
             }
         }
-        let poll_flag = cfg.data_dir.join("poll_now"); // your 'Poll now' click in Mimi
+        let poll_flag = cfg.data_dir.join("poll_now"); // your 'Refresh' click in the app
         if poll_flag.exists() {
             let _ = fs::remove_file(&poll_flag);
             let res = poll_once(&cfg, queue, source, true);
@@ -302,6 +349,7 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
         }
         consume_actions(&cfg, queue);
         consume_approvals(&cfg, queue);
+        close_idle(&cfg, queue);
         if switch_is_on(&cfg) {
             if epoch_secs() >= next_poll {
                 next_poll = epoch_secs() + get_poll_minutes(&cfg) as f64 * 60.0;

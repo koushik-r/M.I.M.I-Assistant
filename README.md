@@ -1,10 +1,10 @@
-# Mimi
+# Work Management
 
-A desktop companion for Windows: an animated 3D avatar (the built-in Mimi, or your own VRM model) that sits on your screen, plays music and works your Azure DevOps card queue through its **Work Manager**.
+A Windows app that works your Azure DevOps card queue through its **Work Manager**. An animated desktop companion (the built-in Mimi, or your own VRM model) and a music player are also included, but they stay hidden until you turn on **Developer mode** (see below).
 
 ```
-client/    Tauri 2 app (Rust shell + WebView2 pages): avatar, music player, Settings and Work Manager windows
-server/    Rust crate `mimi-work-manager`: polls Azure DevOps, works the card queue, runs git and Claude
+client/Tauri 2 app (Rust shell + WebView2 pages): Work Management window and Settings; avatar and music player (Developer mode)
+server/    Rust crate `work-manager`: syncs with Azure DevOps, works the card queue, runs git and Claude
 scripts/   install.ps1 (one-line install) and package-release.ps1 (builds the release files)
 ```
 
@@ -12,12 +12,12 @@ There is no database, no Python and no .NET. Everything is plain files, and ever
 
 | What | Where |
 |---|---|
-| App settings, preferences | `%APPDATA%\Mimi\config.json`, `state.json` |
-| Work Manager settings and repos | `%APPDATA%\Mimi\work-manager.json`, `<data folder>\services.json` |
+| App settings, preferences | `%APPDATA%\WorkManagement\config.json`, `state.json` |
+| Work Manager settings and repos | `%APPDATA%\WorkManagement\work-manager.json`, `<data folder>\services.json` |
 | Work Manager queue and run log | `summary.txt` in the Work Manager data folder |
-| Music playlist | `%APPDATA%\Mimi\music.txt` (one `[song]` block per song; you may paste a YouTube link on its own line) |
-| Companions (VRM models) | `%APPDATA%\Mimi\companions.txt` and `companions\` |
-| Azure DevOps token | your Windows user environment variable `MIMI_ADO_PAT`, saved from Settings (never written to a file) |
+| Music playlist | `%APPDATA%\WorkManagement\music.txt` (one `[song]` block per song; you may paste a YouTube link on its own line) |
+| Companions (VRM models) | `%APPDATA%\WorkManagement\companions.txt` and `companions\` |
+| Azure DevOps token | your Windows user environment variable `WORKMGMT_ADO_PAT` (an older `MIMI_ADO_PAT` keeps working), saved from Settings (never written to a file) |
 
 ## Install
 
@@ -27,14 +27,14 @@ No account, token or clone needed. In PowerShell:
 irm https://github.com/koushik-r/M.I.M.I-Assistant/releases/latest/download/install.ps1 | iex
 ```
 
-It downloads the latest release's `Mimi-Setup.exe`, checks it against `SHA256SUMS`, installs it for your user only (no administrator rights, `%LOCALAPPDATA%\Mimi`), puts `mimi-work-manager` on your PATH and starts Mimi. The first run opens **Settings** so you can connect Azure DevOps (organization URL, project, repos folder and your token); there are no config or env files to write.
+It downloads the latest release's `WorkManagement-Setup.exe`, checks it against `SHA256SUMS`, installs it for your user only (no administrator rights, `%LOCALAPPDATA%\Work Management`), puts `work-manager` on your PATH and starts Work Management. The first run opens **Settings** so you can connect Azure DevOps (organization URL, project, repos folder and your token); there are no config or env files to write.
 
-Other options (save the script, then run it): `.\install.ps1 -Version v1.2.0` for a specific release, `.\install.ps1 -Uninstall` to remove Mimi (your data stays; use Settings, General, **Delete app data** to remove that too). You can also just download `Mimi-Setup.exe` from the [Releases](https://github.com/koushik-r/M.I.M.I-Assistant/releases) page.
+Other options (save the script, then run it): `.\install.ps1 -Version v1.2.0` for a specific release, `.\install.ps1 -Uninstall` to remove Work Management (your data stays; use Settings, General, **Delete app data** to remove that too). You can also just download `WorkManagement-Setup.exe` from the [Releases](https://github.com/koushik-r/M.I.M.I-Assistant/releases) page.
 
 Windows may warn about an unknown publisher until the installer is code-signed; the checksum is verified either way.
 
 ### Updates
-Mimi checks GitHub for a newer release 30 seconds after start and then once a day (turn it off in Settings, General, **Updates**). When one is found the pet tells you and the tray shows **Update to vX.Y.Z…**. In Settings, General, **Updates** you can **Check for updates** and **Install**: the installer is downloaded from the release, checked against its `SHA256SUMS`, run silently, and Mimi restarts. Only that repository's releases are used, and the Work Manager keeps its settings and data. A running Work Manager keeps using the old build until you restart it from Settings.
+Work Management checks GitHub for a newer release 30 seconds after start and then once a day (turn it off in Settings, General, **Updates**). When one is found the pet tells you and the tray shows **Update to vX.Y.Z…**. In Settings, General, **Updates** you can **Check for updates** and **Install**: the installer is downloaded from the release, checked against its `SHA256SUMS`, run silently, and the app restarts. Only that repository's releases are used, and the Work Manager keeps its settings and data. A running Work Manager keeps using the old build until you restart it from Settings.
 
 ## Use
 
@@ -51,8 +51,8 @@ She sleeps after 3 minutes without input and cries if ignored for 12 minutes whi
 
 ### Settings and the Guide
 Tray, **Work Manager…**, then ⚙. Settings opens as a page inside the Work Manager window (Esc or × closes it). Four tabs:
-- **General**: themes (Graphite & Teal, Arctic Light, Forest, Midnight Plum), default view (focus or collage), collage layout, **Updates** and **Delete app data** (settings, playlist, companions and saved token, optionally the Work Manager queue and logs; asks first, then closes Mimi).
-- **Work Manager**: start/stop, Azure DevOps connection (token or `az login`), folders, repos, work items, **open a pull request when a card is done**, poll interval.
+- **General**: themes (Graphite & Teal, Arctic Light, Forest, Midnight Plum), default view (focus or collage), collage layout, **Updates** and **Delete app data** (settings, playlist, companions and saved token, optionally the Work Manager queue and logs; asks first, then closes the app).
+- **Work Manager**: start/stop, Azure DevOps connection (token or `az login`), folders, repos, work items, **open a pull request when a card is done**, refresh interval.
 - **Music**: YouTube API key, volume.
 - **Companion**: her name, hotkey, start state, size and movement; her chat brain (a custom endpoint, or a **local model** through Ollama or LM Studio); events file and port (these two need a restart).
 
@@ -81,9 +81,9 @@ Statuses: Done, Needs your input, Failed, Skipped, Queued, Running. The Work Man
 
 ## Work Manager (server)
 
-`mimi-work-manager.exe` polls Azure DevOps for the cards assigned to you, queues them in `summary.txt` and works them one at a time with headless Claude Code, then checks the result in git and pushes the one branch. The app starts and stops it; you never need to run it by hand.
+`work-manager.exe` polls Azure DevOps for the cards assigned to you, queues them in `summary.txt` and works them one at a time with headless Claude Code, then checks the result in git and pushes the one branch. The app starts and stops it; you never need to run it by hand.
 
-Commands: `run [--loop]`, `poll`, `run-card N`, `queue list|status|resume|skip|retry|approve|unapprove`, `switch on|off|status`, `mode auto|manual`, `plan`, `doctor [--online]`, `start`, `stop`, `companion ...`, `music ...`, `lock`. Run `mimi-work-manager --help`.
+Commands: `run [--loop]`, `poll`, `run-card N`, `queue list|status|resume|skip|retry|approve|unapprove`, `switch on|off|status`, `mode auto|manual`, `plan`, `doctor [--online]`, `start`, `stop`, `companion ...`, `music ...`, `lock`. Run `work-manager --help`.
 
 Safety rules, enforced in code: Claude may only commit locally; it cannot push, fetch, change config or reach the network. After each run the code verifies that no protected branch (develop, staging, uat, master) moved, no other repo changed, and the new branch descends from the right base before pushing exactly that branch.
 
@@ -107,5 +107,24 @@ Keep Rust's build folder outside OneDrive or other synced folders: `$env:CARGO_T
 
 **Release (maintainers):**
 1. Raise the version in `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and `client/package.json` (same number).
-2. `scripts\package-release.ps1` builds `release\Mimi-Setup.exe`, `install.ps1` and `SHA256SUMS`.
-3. `gh release create vX.Y.Z release\* --title "Mimi X.Y.Z" --notes "..."`. Installed apps see the new tag within a day. The release must be a normal (not draft or pre-release) release with those three files attached.
+2. `scripts\package-release.ps1` builds `release\WorkManagement-Setup.exe`, `install.ps1` and `SHA256SUMS`.
+3. `gh release create vX.Y.Z release\* --title "Work Management X.Y.Z" --notes-file release\RELEASE_NOTES.md`. Installed apps see the new tag within a day. The release must be a normal (not draft or pre-release) release with those three files attached.
+
+
+## Sign-in and Developer mode (Music and Companion)
+The app asks for a sign-in **every time it starts**, before anything else is shown. There are two groups behind the one sign-in screen, and the app never says which group a sign-in belongs to.
+- **Developer** (built-in, fixed ID and password): unlocks Developer mode: Music, the Companion, the Collage view, the Developer-only settings and Delete app data.
+- **User** (one account per computer): the normal view. On the very first start, while no user account exists, the sign-in screen also offers **Create an account** (username or email and a password). Once the account exists that option no longer appears.
+
+Nothing in the window works until someone has signed in; the Work Manager itself keeps running in the background. Signing out (Settings, General, Account) shows the sign-in screen again.
+
+The developer can change the user's username or email and password under **Account, User account** (shown only to the developer). This is also the reset: if the user forgets the password, the developer saves a new one. The account is stored in `users.json` in the app data folder as a salted PBKDF2-SHA256 hash (100,000 rounds), never the password. Five wrong tries lock sign-in for a minute.
+
+The developer ID and password are set when the app is built: run `scripts\set-dev-credentials.ps1`, which writes only salted SHA-256 hashes to `client/src-tauri/src/devcreds.rs`, then rebuild. This is an access gate, not strong security: anyone who controls the computer can delete `users.json` or patch the program.
+
+The pages are protected as far as a local page can be: scripts are minified with no source maps, a Content Security Policy blocks anything not shipped with the app, right-click and the inspect shortcuts are blocked, and every sign-in-gated action is checked again in the Rust code. This slows reading and tampering; it does not make them impossible.
+
+## Summary file and card selection
+- The card list and run log live in one `.txt` file in the summary folder. Pick the folder (created if missing) and the name in **Settings, Work Manager, Folders** (for example `DD-MM-YYYY.txt`, one file per day); tokens are `{dd}` `{MM}` `{yyyy}` `{project}` `{user}`. Date parts are filled in when the Work Manager starts, and a new name carries the previous file's cards forward.
+- Card selection is **Manual** by default (press **Start** on a card); switch to **Auto** in Settings, Work Manager.
+- Starting, stopping, removing and completing a card are written to the file (statuses read Completed, Failed, Needs your input).

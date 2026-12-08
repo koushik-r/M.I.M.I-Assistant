@@ -77,7 +77,7 @@ pub fn run_doctor(cfg: &Config, online: bool) -> Vec<(&'static str, String)> {
     }
     {
         if companion::app_exe().is_none() {
-            out.push(("WARN", "companion: Mimi is not installed".into()));
+            out.push(("WARN", "companion: the Work Management app is not installed".into()));
         } else {
             let ev = std::fs::read_to_string(companion::app_config_path()).ok()
                 .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
@@ -85,7 +85,7 @@ pub fn run_doctor(cfg: &Config, online: bool) -> Vec<(&'static str, String)> {
                 .unwrap_or_default();
             let norm = |s: &str| s.replace('/', "\\").to_lowercase();
             if norm(if ev.is_empty() { "x" } else { &ev }) != norm(&cfg.companion_watch_file) {
-                out.push(("WARN", "companion: its eventsFile does not point at the Work Manager's events.jsonl (run `mimi-work-manager companion setup`)".into()));
+                out.push(("WARN", "companion: its eventsFile does not point at the Work Manager's events.jsonl (run `work-manager companion setup`)".into()));
             } else {
                 out.push(("OK", "companion: installed and pointed at the Work Manager's event file".into()));
             }

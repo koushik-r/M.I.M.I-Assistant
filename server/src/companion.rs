@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-const APP_DATA_NAME: &str = "Mimi";
 
 pub const NOT_RUNNING: &str = "the companion is not running";
 
@@ -49,15 +48,16 @@ pub fn quit_app(cfg: &Config) -> Result<()> {
 }
 
 pub fn app_exe() -> Option<PathBuf> {
-    let dir = std::env::var("LOCALAPPDATA").map(PathBuf::from).ok()?.join("Mimi");
-    ["Mimi.exe", "mimi-app.exe"].iter().map(|n| dir.join(n)).find(|p| p.is_file())
+    let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).ok()?;
+    ["Work Management", "WorkManagement", "Mimi"].iter().flat_map(|d| ["Work Management.exe", "work-management.exe", "Mimi.exe", "mimi-app.exe"].map(|n| base.join(d).join(n)))
+        .find(|p| p.is_file())
 }
 
 pub fn launch(cfg: &Config) -> String {
     if is_running(cfg) {
         return "already running".into();
     }
-    let Some(exe) = app_exe() else { return "not running, and Mimi is not installed".into() };
+    let Some(exe) = app_exe() else { return "not running, and Work Management is not installed".into() };
     let mut c = Command::new(&exe);
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     detach(&mut c);
@@ -75,7 +75,7 @@ pub fn launch(cfg: &Config) -> String {
 
 pub fn app_config_path() -> PathBuf {
     let base = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."));
-    base.join(APP_DATA_NAME).join("config.json")
+    crate::config::app_folder(&base).join("config.json")
 }
 
 pub fn setup_config(cfg: &Config, name: Option<&str>, hotkey: Option<&str>) -> Result<(PathBuf, Value)> {
@@ -111,7 +111,7 @@ pub fn start(cfg: &Config, config_path: Option<&str>) -> Vec<String> {
     if let Some(pid) = loop_pid(cfg) {
         out.push(format!("Work Manager: already running (pid {pid})"));
     } else {
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("mimi-work-manager"));
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("work-manager"));
         let mut c = Command::new(&exe);
         if let Some(p) = config_path {
             c.args(["--config", p]);
@@ -128,7 +128,7 @@ pub fn start(cfg: &Config, config_path: Option<&str>) -> Vec<String> {
         }
         out.push(match pid {
             Some(p) => format!("Work Manager: started (pid {p})"),
-            None => "Work Manager: did not start; run `mimi-work-manager doctor` and check data\\work-manager.log".into(),
+            None => "Work Manager: did not start; run `work-manager doctor` and check data\\work-manager.log".into(),
         });
     }
     out.push(if is_running(cfg) { "companion: already running".into() } else { format!("companion: {}", launch(cfg)) });

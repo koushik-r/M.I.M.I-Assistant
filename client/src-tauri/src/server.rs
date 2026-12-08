@@ -70,6 +70,7 @@ fn handle(ctx: &Arc<Ctx>, mut req: Request) {
             Some(alert) => { ctx.on_alert(alert); json_reply(req, 200, json!({ "ok": true })) }
             None => json_reply(req, 400, json!({ "error": "status is required" })),
         },
+        "/power" | "/music" if !ctx.dev_mode() => json_reply(req, 404, json!({ "error": "not found" })),
         "/power" if body["on"].is_boolean() => { ctx.set_power(body["on"] == true); json_reply(req, 200, ctx.status_json()) }
         "/music" if body["action"].as_str().map_or(false, |a| MUSIC_ACTIONS.contains(&a)) => { ctx.music_command(body["action"].as_str().unwrap(), None); json_reply(req, 200, ctx.status_json()) }
         "/quit" => { json_reply(req, 200, json!({ "ok": true })); ctx.app.exit(0); }

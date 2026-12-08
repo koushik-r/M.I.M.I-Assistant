@@ -52,6 +52,7 @@ pub struct Config {
     pub on_block: String,
     pub poll_interval_minutes: i64,
     pub card_timeout_minutes: i64,
+    pub idle_timeout_minutes: i64, // a card waiting for your answer ends its session after this long; 0 = never
     pub start_state: String,
     pub companion_port: i64,
     pub queue_mode: String,
@@ -92,7 +93,7 @@ impl Config {
         if let Some(v) = user_env(&self.pat_env_var) {
             return Ok(v);
         }
-        bail!("no Azure DevOps token found ({}): enter it in Mimi's Settings > Work Manager", self.pat_env_var)
+        bail!("no Azure DevOps token found ({}): enter it in Settings > Work Manager", self.pat_env_var)
     }
 
     pub fn auth_header(&self) -> Result<String> {
@@ -105,14 +106,21 @@ impl Config {
     }
 }
 
+/// The app's folder name under a base folder: "WorkManagement", unless this machine only has the folder from before the rename ("Mimi").
+pub fn app_folder(base: &Path) -> PathBuf {
+    let (new, old) = (base.join("WorkManagement"), base.join("Mimi"));
+    if !new.exists() && old.exists() { old } else { new }
+}
+
 pub fn user_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("MIMI_USER_DIR") {
-        if !d.is_empty() {
-            return PathBuf::from(d);
+    for var in ["WORKMGMT_USER_DIR", "MIMI_USER_DIR"] {
+        if let Ok(d) = std::env::var(var) {
+            if !d.is_empty() {
+                return PathBuf::from(d);
+            }
         }
     }
-    let base = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| home());
-    base.join("Mimi")
+    app_folder(&std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| home()))
 }
 
 fn home() -> PathBuf {
@@ -127,7 +135,7 @@ pub fn user_config_path() -> PathBuf {
 
 pub fn default_data_dir() -> PathBuf {
     let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| home().join("AppData").join("Local"));
-    base.join("Mimi").join("data")
+    app_folder(&base).join("data")
 }
 
 /// Where the Work Manager keeps its files, even when the full config cannot be loaded.
@@ -139,8 +147,46 @@ pub fn guess_data_dir() -> PathBuf {
         .unwrap_or_else(default_data_dir)
 }
 
-pub fn default_summary_file() -> PathBuf {
-    default_data_dir().parent().unwrap().join("summary").join("summary.txt")
+pub const DEFAULT_SUMMARY_NAME: &str = "summary.txt";
+
+pub fn default_summary_dir() -> PathBuf {
+    default_data_dir().parent().unwrap().join("summary")
+}
+
+fn safe_part(s: &str) -> String {
+    let t: String = s.trim().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    t.trim_matches('_').to_string()
+}
+
+/// Turns a file-name pattern into a real name. Tokens: {dd} {MM} {yyyy} {project} {user}. Always ends in .txt and never contains a folder.
+pub fn resolve_summary_name(pattern: &str, project: &str, user: &str, now: chrono::DateTime<chrono::Local>) -> String {
+    let p = if pattern.trim().is_empty() { DEFAULT_SUMMARY_NAME } else { pattern.trim() };
+    let mut n = p.replace("{dd}", &now.format("%d").to_string()).replace("{MM}", &now.format("%m").to_string())
+        .replace("{yyyy}", &now.format("%Y").to_string()).replace("{project}", &safe_part(project)).replace("{user}", &safe_part(user));
+    n = n.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' }).collect();
+    n = n.trim().trim_start_matches('.').to_string();
+    if n.is_empty() { n = DEFAULT_SUMMARY_NAME.into(); }
+    if !n.to_lowercase().ends_with(".txt") { n.push_str(".txt"); }
+    n
+}
+
+/// The summary file to use now. When the name changes (a new day, for a date pattern) the previous file is copied forward once, so the queue, sessions and log carry on.
+fn pick_summary_file(raw: &Value, data_dir: &Path, project: &str) -> String {
+    if let Some(explicit) = get(raw, &["paths", "summary_file"]).map(vstr).filter(|s| !s.is_empty()) { return explicit; }
+    let pattern = gs(raw, &["paths", "summary_name"], DEFAULT_SUMMARY_NAME);
+    let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
+    let dir = Some(gs(raw, &["paths", "summary_dir"], "")).filter(|d| !d.trim().is_empty()).map(PathBuf::from).unwrap_or_else(default_summary_dir);
+    let _ = std::fs::create_dir_all(&dir);   // the folder is created when it does not exist yet
+    let target = dir.join(resolve_summary_name(&pattern, project, &user, chrono::Local::now()));
+    let marker = data_dir.join("summary_current.txt");
+    if !target.exists() {
+        let prev = std::fs::read_to_string(&marker).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.is_file() && *p != target)
+            .or_else(|| { let old = dir.join(DEFAULT_SUMMARY_NAME); old.is_file().then_some(old).filter(|p| *p != target) });
+        if let Some(p) = prev { let _ = std::fs::create_dir_all(&dir); let _ = std::fs::copy(p, &target); }
+    }
+    let _ = std::fs::create_dir_all(data_dir);
+    let _ = std::fs::write(&marker, target.to_string_lossy().as_bytes());
+    target.to_string_lossy().into_owned()
 }
 
 fn read_user_config() -> Result<Value> {
@@ -242,12 +288,12 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         let v: Value = serde_yaml::from_str(&text).map_err(|e| anyhow!("{} is not valid YAML: {e}", f.display()))?;
         if v.is_object() { raw = v; }
     }
-    let user = read_user_config().map_err(|e| anyhow!("{} is not valid ({e}); fix it in Mimi's Settings or delete it", user_config_path().display()))?;
+    let user = read_user_config().map_err(|e| anyhow!("{} is not valid ({e}); fix it in Settings or delete it", user_config_path().display()))?;
     raw = merge(raw, &user);
 
-    let pat_name = gs(&raw, &["azure_devops", "pat_env_var"], "ADO_PAT");
+    let pat_name = gs(&raw, &["azure_devops", "pat_env_var"], "WORKMGMT_ADO_PAT");
     if pat_name.len() > 40 || pat_name.is_empty() || !pat_name.replace('_', "").chars().all(|c| c.is_alphanumeric()) {
-        bail!("azure_devops.pat_env_var must be the NAME of an environment variable (e.g. ADO_PAT), not the token itself. Save the token in Mimi's settings, not in this file");
+        bail!("azure_devops.pat_env_var must be the NAME of an environment variable (e.g. WORKMGMT_ADO_PAT), not the token itself. Save the token in Settings, not in this file");
     }
     let data_dir = PathBuf::from(gs(&raw, &["paths", "data_dir"], &default_data_dir().to_string_lossy()));
     let watch = {
@@ -288,14 +334,15 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         work_states: glist(&raw, &["azure_devops", "wiql", "work_states"], &["New", "Dev Queue"]),
         default_environment_by_type: env_defaults,
         claude_project_dir: gs(&raw, &["paths", "claude_project_dir"], ""),
-        summary_file: gs(&raw, &["paths", "summary_file"], &default_summary_file().to_string_lossy()),
+        summary_file: pick_summary_file(&raw, &data_dir, &gs(&raw, &["azure_devops", "project"], "")),
         companion_watch_file: watch,
         on_block: gs(&raw, &["queue", "on_block"], "halt"),
         poll_interval_minutes: gint(&raw, &["queue", "poll_interval_minutes"], 300)?,
         card_timeout_minutes: gint(&raw, &["queue", "card_timeout_minutes"], 45)?,
+        idle_timeout_minutes: gint(&raw, &["queue", "idle_timeout_minutes"], 60)?,
         start_state: gs(&raw, &["companion", "start_state"], "last"),
         companion_port: gint(&raw, &["companion", "port"], 47800)?,
-        queue_mode: gs(&raw, &["queue", "mode"], "auto").to_lowercase(),
+        queue_mode: gs(&raw, &["queue", "mode"], "manual").to_lowercase(),
         open_pr: get(&raw, &["queue", "open_pr"]).and_then(|v| v.as_bool()).unwrap_or(false),
         data_dir,
     };
@@ -308,6 +355,9 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
     if !matches!(cfg.start_state.as_str(), "last" | "on" | "off") {
         bail!("companion.start_state must be last|on|off");
     }
+    if !(0..=525_600).contains(&cfg.idle_timeout_minutes) {
+        bail!("queue.idle_timeout_minutes must be 0 (never) or up to 525600");
+    }
     if cfg.poll_interval_minutes < 1 || cfg.card_timeout_minutes < 1 {
         bail!("poll interval and card timeout must be >= 1 minute");
     }
@@ -318,7 +368,7 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
     }
     if strict {
         if cfg.repos.is_empty() {
-            bail!("at least one repo is required: add them in Mimi's Settings > Services");
+            bail!("at least one repo is required: add them in Settings > Services");
         }
         for r in cfg.repos.values() {
             if !Path::new(&r.path).join(".git").exists() {
@@ -326,7 +376,7 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
             }
         }
         if !Path::new(&cfg.claude_project_dir).is_dir() {
-            bail!("the repos folder does not exist: {} (set it in Mimi's Settings > Work Manager)", crate::util::quoted(&cfg.claude_project_dir));
+            bail!("the repos folder does not exist: {} (set it in Settings > Work Manager)", crate::util::quoted(&cfg.claude_project_dir));
         }
         let sf = std::path::absolute(&cfg.summary_file).unwrap_or_else(|_| PathBuf::from(&cfg.summary_file));
         if let Some(parent) = sf.parent() {
@@ -339,10 +389,25 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         for (name, val) in [("org_url", &cfg.org_url), ("project", &cfg.project), ("environment_field", &cfg.environment_field),
                             ("claude_project_dir", &cfg.claude_project_dir), ("summary_file", &cfg.summary_file)] {
             if val.is_empty() {
-                bail!("required setting is empty: {name} (set it in Mimi's Settings > Work Manager)");
+                bail!("required setting is empty: {name} (set it in Settings > Work Manager)");
             }
         }
     }
     std::fs::create_dir_all(&cfg.data_dir)?;
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod summary_name_tests {
+    use super::*;
+    use chrono::TimeZone;
+    #[test]
+    fn resolves_patterns() {
+        let d = chrono::Local.with_ymd_and_hms(2026, 12, 8, 10, 0, 0).unwrap();
+        assert_eq!(resolve_summary_name("", "P", "u", d), "summary.txt");
+        assert_eq!(resolve_summary_name("summary-{dd}-{MM}-{yyyy}", "P", "u", d), "summary-08-12-2026.txt");
+        assert_eq!(resolve_summary_name("{project}_{user}.txt", "My Proj/x", "koushik", d), "My_Proj_x_koushik.txt");
+        let n = resolve_summary_name(r"..\..\evil/x", "", "", d);
+        assert!(!n.contains('\\') && !n.contains('/') && !n.starts_with('.') && n.ends_with(".txt"), "{n}");   // never leaves the summary folder
+    }
 }

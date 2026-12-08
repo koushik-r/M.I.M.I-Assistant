@@ -33,6 +33,7 @@ pub struct CardRow {
     pub ado_state: String,
     pub needs: String,
     pub links: String,
+    pub info: String,
     pub output: String,
     pub phase: String,
     pub run_at: String,
@@ -148,6 +149,9 @@ impl Queue {
                     if x.number == c.number && x.revision == c.revision && x.state == "Queued" && x.links != c.links {
                         x.links = c.links.clone();
                     }
+                    if x.number == c.number && !c.info.is_empty() && x.info != c.info {
+                        x.info = c.info.clone();
+                    }
                     if x.number == c.number && !c.ado_state.is_empty() && x.ado_state != c.ado_state {
                         x.ado_state = c.ado_state.clone();
                     }
@@ -167,11 +171,13 @@ impl Queue {
                     x.assigned_at = c.assigned_at.clone();
                     x.updated_at = now_iso();
                     x.links = c.links.clone();
+                    x.info = c.info.clone();
                     x.ado_state = c.ado_state.clone();
                     return Ok("updated");
                 }
                 if !c.ado_state.is_empty() {
                     for x in d.cards.iter_mut().filter(|x| x.number == c.number) {
+                        x.info = c.info.clone();
                         x.ado_state = c.ado_state.clone();
                     }
                 }
@@ -184,7 +190,7 @@ impl Queue {
                 id, number: c.number, revision: c.revision, ty: c.ty.clone(), title: c.title.clone(),
                 description: c.description.clone(), acceptance: c.acceptance.clone(), environment: c.environment.clone(),
                 assigned_at: c.assigned_at.clone(), state: "Queued".into(), enqueued_at: t.clone(), updated_at: t,
-                links: c.links.clone(), ado_state: c.ado_state.clone(), ..Default::default()
+                links: c.links.clone(), info: c.info.clone(), ado_state: c.ado_state.clone(), ..Default::default()
             });
             Ok("new")
         })

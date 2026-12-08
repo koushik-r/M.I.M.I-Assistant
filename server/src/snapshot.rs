@@ -33,20 +33,47 @@ fn progress(cfg: &Config, r: &CardRow) -> Value {
     Value::Null
 }
 
+/// live = Claude is working, waiting = open for your answer, closed = ended, read-only; resume outside the app.
+fn session_state(cfg: &Config, r: &CardRow) -> &'static str {
+    if r.session_id.as_deref().unwrap_or("").is_empty() { return "none"; }
+    match r.state.as_str() {
+        "Running" => "live",
+        "NeedsInput" => if crate::scheduler::is_closed(cfg, r) { "closed" } else { "waiting" },
+        _ => "closed",
+    }
+}
+
+/// Seconds left before a waiting session closes (None when it is not waiting or the timeout is off).
+fn closes_in(cfg: &Config, r: &CardRow) -> Value {
+    let mins = crate::scheduler::get_idle_minutes(cfg);
+    if r.state != "NeedsInput" || mins == 0 || crate::scheduler::is_closed(cfg, r) { return Value::Null; }
+    crate::scheduler::age_secs(&r.updated_at).map_or(Value::Null, |a| json!((mins * 60 - a).max(0)))
+}
+
 fn build(cfg: &Config) -> anyhow::Result<Value> {
     let q = Queue::open(std::path::Path::new(&cfg.summary_file))?;
     let (svc, svc_note) = crate::services::describe(cfg);
     let blockers = q.blockers()?;
-    let cards: Vec<Value> = q.all()?.iter().filter(|r| r.reason.as_deref() != Some(REMOVED)).map(|r| {
+    let all = q.all()?;
+    let recent_done: std::collections::HashSet<i64> = {   // git is asked only about the latest finished cards, so a long history stays cheap
+        let mut d: Vec<&CardRow> = all.iter().filter(|r| r.state == "Done").collect();
+        d.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        d.iter().take(15).map(|r| r.number).collect()
+    };
+    let cards: Vec<Value> = all.iter().filter(|r| r.reason.as_deref() != Some(REMOVED)).map(|r| {
         let (label, action) = explain(&r.state, r.reason.as_deref().unwrap_or(""), r.summary.as_deref().unwrap_or(""), &r.needs);
         json!({
             "number": r.number, "type": r.ty, "title": r.title, "state": r.state, "branch": r.branch, "repo": r.repo,
             "reason": r.reason, "summary": r.summary, "approved": r.approved, "links": r.links,
-            "updated_at": r.updated_at, "session_id": r.session_id, "ado_state": r.ado_state,
+            "updated_at": r.updated_at, "info": serde_json::from_str::<Value>(&r.info).unwrap_or(Value::Null), "session_id": r.session_id, "ado_state": r.ado_state,
             "output": crate::util::tail_chars(&r.output, 4000), "answer_pending": !r.answer.is_empty(),
             "phase": r.phase, "run_at": r.run_at,
-            "work": if r.state == "NeedsInput" || r.state == "Failed" { progress(cfg, r) } else { Value::Null },
+            "work": if matches!(r.state.as_str(), "NeedsInput" | "Failed") || (r.state == "Done" && recent_done.contains(&r.number)) { progress(cfg, r) } else { Value::Null },
+            "activity": match r.session_id.as_deref() { Some(id) if matches!(r.state.as_str(), "NeedsInput" | "Failed" | "Done" | "Running") => crate::activity::for_session(id), _ => vec![] },
             "workable": r.ado_state.is_empty() || cfg.work_states.contains(&r.ado_state),
+            "session": session_state(cfg, r),
+            "closes_in_s": closes_in(cfg, r),
+            "live": match r.session_id.as_deref() { Some(id) if r.state != "Queued" => crate::activity::transcript(id), _ => vec![] },
             "waiting_for": label, "action": action.replace("<n>", &r.number.to_string()),
         })
     }).collect();
@@ -57,6 +84,7 @@ fn build(cfg: &Config) -> anyhow::Result<Value> {
         "mode": get_mode(cfg),
         "ado_url": cfg.ado_project_url(),
         "poll_interval_minutes": get_poll_minutes(cfg),
+        "idle_timeout_minutes": crate::scheduler::get_idle_minutes(cfg),
         "work_states": cfg.work_states,
         "fetch_states": cfg.states,
         "on_block": cfg.on_block,

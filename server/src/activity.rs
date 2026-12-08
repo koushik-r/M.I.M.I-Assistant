@@ -1,0 +1,199 @@
+//! What a Claude session did, listed from the session's own transcript file on this computer.
+//! Nothing is sent to Claude to produce it, so it costs no tokens.
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+const MAX_FILE: u64 = 40 * 1024 * 1024;
+const MAX_LINES: usize = 80;
+
+type Cache = HashMap<String, (SystemTime, u64, Vec<String>)>;
+static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+
+fn session_file(id: &str) -> Option<PathBuf> {
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return None; }
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()?;
+    let root = PathBuf::from(home).join(".claude").join("projects");
+    std::fs::read_dir(root).ok()?.filter_map(|e| e.ok()).map(|e| e.path().join(format!("{id}.jsonl"))).find(|p| p.is_file())
+}
+
+/// The last two folders and the file name, so a long path stays readable.
+fn short_path(p: &str) -> String {
+    let parts: Vec<&str> = p.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    let n = parts.len();
+    if n <= 3 { parts.join("/") } else { format!("…/{}", parts[n - 3..].join("/")) }
+}
+
+fn one_line(s: &str, max: usize) -> String {
+    let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() > max { format!("{}…", t.chars().take(max).collect::<String>()) } else { t }
+}
+
+/// One readable line for a tool call, or None for the ones not worth listing on their own.
+fn describe(name: &str, input: &Value) -> Option<String> {
+    let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
+    Some(match name {
+        "Edit" | "MultiEdit" | "NotebookEdit" => format!("Edited {}", short_path(if s("file_path").is_empty() { s("notebook_path") } else { s("file_path") })),
+        "Write" => format!("Wrote {}", short_path(s("file_path"))),
+        "Bash" => format!("Ran: {}", one_line(s("command"), 110)),
+        "Read" | "Grep" | "Glob" | "LS" => return None,
+        "TodoWrite" | "ToolSearch" => return None,
+        other => format!("Used {other}"),
+    })
+}
+
+fn parse(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut looked = 0usize;
+    let flush = |out: &mut Vec<String>, looked: &mut usize| {
+        if *looked > 0 { out.push(format!("Looked through the code ({} read/search step{})", looked, if *looked == 1 { "" } else { "s" })); *looked = 0; }
+    };
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["type"] != "assistant" { continue; }
+        for item in v["message"]["content"].as_array().into_iter().flatten() {
+            if item["type"] != "tool_use" { continue; }
+            let name = item["name"].as_str().unwrap_or("");
+            match describe(name, &item["input"]) {
+                None => { if matches!(name, "Read" | "Grep" | "Glob" | "LS") { looked += 1; } }
+                Some(l) => { flush(&mut out, &mut looked); out.push(l); }
+            }
+        }
+    }
+    flush(&mut out, &mut looked);
+    let mut merged: Vec<(String, usize)> = vec![];
+    for l in out {
+        match merged.last_mut() { Some((p, n)) if *p == l => *n += 1, _ => merged.push((l, 1)) }
+    }
+    let mut lines: Vec<String> = merged.into_iter().map(|(l, n)| if n > 1 { format!("{l} (x{n})") } else { l }).collect();
+    if lines.len() > MAX_LINES {
+        let more = lines.len() - MAX_LINES;
+        lines.truncate(MAX_LINES);
+        lines.push(format!("… and {more} more step(s)"));
+    }
+    lines
+}
+
+/// The steps of a session, oldest first. Empty when the session's file cannot be found.
+pub fn for_session(id: &str) -> Vec<String> {
+    let Some(path) = session_file(id) else { return vec![] };
+    let Ok(meta) = std::fs::metadata(&path) else { return vec![] };
+    let (mtime, len) = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
+    if let Some((t, l, v)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(id)) {
+        if *t == mtime && *l == len { return v.clone(); }
+    }
+    if len > MAX_FILE { return vec![]; }
+    let lines = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
+    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(id.to_string(), (mtime, len, lines.clone()));
+    lines
+}
+
+const MAX_LIVE: usize = 60;
+type LiveCache = HashMap<String, (SystemTime, u64, Vec<Value>)>;
+static LIVE: Mutex<Option<LiveCache>> = Mutex::new(None);
+
+fn clip(s: &str, max: usize) -> String {
+    let t = s.trim();
+    if t.chars().count() > max { format!("{}…", t.chars().take(max).collect::<String>()) } else { t.to_string() }
+}
+
+/// What the user typed in a resume turn: the text between the <answer> tags the Work Manager wraps it in.
+fn answer_of(text: &str) -> Option<String> {
+    let a = text.find("<answer>")? + 8;
+    let b = text[a..].find("</answer>")?;
+    Some(text[a..a + b].trim().to_string())
+}
+
+fn tool_line(name: &str, input: &Value) -> String {
+    let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
+    match name {
+        "Read" => format!("Read {}", short_path(s("file_path"))),
+        "Grep" => format!("Searched for {}", one_line(s("pattern"), 60)),
+        "Glob" => format!("Listed files {}", one_line(s("pattern"), 60)),
+        _ => describe(name, input).unwrap_or_else(|| format!("Used {name}")),
+    }
+}
+
+fn parse_live(text: &str) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    let mut first_user = true;
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let content = &v["message"]["content"];
+        match v["type"].as_str() {
+            Some("user") => {
+                let t = match content {
+                    Value::String(s) => s.clone(),
+                    Value::Array(a) => a.iter().filter(|i| i["type"] == "text").filter_map(|i| i["text"].as_str()).collect::<Vec<_>>().join(" "),
+                    _ => String::new(),
+                };
+                if t.trim().is_empty() { continue; }
+                if first_user { first_user = false; out.push(serde_json::json!({"who": "start", "text": "Card sent to Claude"})); continue; }
+                if let Some(a) = answer_of(&t) { out.push(serde_json::json!({"who": "you", "text": clip(&a, 1500)})); }
+            }
+            Some("assistant") => {
+                for item in content.as_array().into_iter().flatten() {
+                    match item["type"].as_str() {
+                        Some("text") => { let t = item["text"].as_str().unwrap_or(""); if !t.trim().is_empty() { out.push(serde_json::json!({"who": "claude", "text": clip(t, 1500)})); } }
+                        Some("tool_use") => out.push(serde_json::json!({"who": "tool", "text": tool_line(item["name"].as_str().unwrap_or(""), &item["input"])})),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if out.len() > MAX_LIVE { out.drain(..out.len() - MAX_LIVE); }
+    out
+}
+
+/// The latest messages of a session (Claude's text, its tool calls, your answers), read from its transcript on this computer. No tokens are used.
+pub fn transcript(id: &str) -> Vec<Value> {
+    let Some(path) = session_file(id) else { return vec![] };
+    let Ok(meta) = std::fs::metadata(&path) else { return vec![] };
+    let (mtime, len) = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
+    if let Some((t, l, v)) = LIVE.lock().unwrap().as_ref().and_then(|c| c.get(id)) {
+        if *t == mtime && *l == len { return v.clone(); }
+    }
+    if len > MAX_FILE { return vec![]; }
+    let v = std::fs::read_to_string(&path).map(|t| parse_live(&t)).unwrap_or_default();
+    LIVE.lock().unwrap().get_or_insert_with(HashMap::new).insert(id.to_string(), (mtime, len, v.clone()));
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lists_what_the_session_did() {
+        let t = [
+            r#"{"type":"user","message":{"content":"hi"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"C:\\r\\a.rs"}},{"type":"tool_use","name":"Grep","input":{}}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"C:\\repo\\src\\lib.rs"}}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"C:\\repo\\src\\lib.rs"}},{"type":"tool_use","name":"Bash","input":{"command":"git -C x commit -m  hi"}}]}}"#,
+            "not json",
+        ].join("\n");
+        assert_eq!(parse(&t), vec!["Looked through the code (2 read/search steps)", "Edited …/repo/src/lib.rs (x2)", "Ran: git -C x commit -m hi"]);
+    }
+    #[test]
+    fn live_transcript_shows_text_tools_and_answers() {
+        let t = [
+            r#"{"type":"user","message":{"content":"the long card prompt"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","name":"Read","input":{"file_path":"C:/r/src/a.rs"}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"x"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Which one?"}]}}"#,
+            r#"{"type":"user","message":{"content":"head <answer>\nUse the first.\n</answer> tail"}}"#,
+        ].join("\n");
+        let v = parse_live(&t);
+        let who: Vec<&str> = v.iter().map(|x| x["who"].as_str().unwrap()).collect();
+        assert_eq!(who, ["start", "claude", "tool", "claude", "you"]);
+        assert_eq!(v[2]["text"], "Read …/r/src/a.rs");
+        assert_eq!(v[4]["text"], "Use the first.");
+    }
+    #[test]
+    fn rejects_odd_session_ids() {
+        assert!(session_file("../x").is_none() && session_file("").is_none());
+    }
+}

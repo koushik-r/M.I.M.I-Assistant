@@ -42,8 +42,9 @@ impl Ctx {
         let s = self.store.lock().unwrap();
         let theme = s.str("theme").filter(|t| THEMES.contains(t)).unwrap_or("graphite");
         let w = s.num("workWidth").filter(|w| w.fract() == 0.0 && (35.0..=65.0).contains(w)).unwrap_or(55.0);
-        json!({ "theme": theme, "view": if s.str("view") == Some("collage") { "collage" } else { "focus" },
-            "service": if s.str("service") == Some("music") { "music" } else { "work" },
+        let dev = crate::unlock::session() == Some(crate::unlock::Role::Dev) && crate::unlock::configured();
+        json!({ "theme": theme, "devMode": dev, "role": if dev { "dev" } else if crate::unlock::session().is_some() { "user" } else { "none" }, "view": if dev && s.str("view") == Some("collage") { "collage" } else { "focus" },
+            "service": if dev && s.str("service") == Some("music") { "music" } else { "work" },
             "position": if s.str("position") == Some("right") { "right" } else { "left" }, "workWidth": w })
     }
     pub fn theme_color(&self) -> tauri::window::Color {
@@ -51,9 +52,27 @@ impl Ctx {
         let (r, g, b) = THEME_BG[THEMES.iter().position(|x| *x == t).unwrap_or(0)];
         tauri::window::Color(r, g, b, 255)
     }
+    /// The "WM" logo in the current theme's colours (used for the tray and the window).
+    fn logo(&self) -> Option<tauri::image::Image<'static>> {
+        let t = self.ui_prefs()["theme"].as_str().unwrap_or("graphite").to_string();
+        let bytes: &[u8] = match t.as_str() {
+            "arctic" => include_bytes!("../../assets/wm-arctic.png"),
+            "forest" => include_bytes!("../../assets/wm-forest.png"),
+            "plum" => include_bytes!("../../assets/wm-plum.png"),
+            _ => include_bytes!("../../assets/wm-graphite.png"),
+        };
+        tauri::image::Image::from_bytes(bytes).ok()
+    }
     pub fn paint_windows(&self) {
         let c = self.theme_color();
-        for label in ["status"] { if let Some(w) = self.app.get_webview_window(label) { let _ = w.set_background_color(Some(c)); } }
+        let logo = self.logo();
+        for label in ["status"] {
+            if let Some(w) = self.app.get_webview_window(label) {
+                let _ = w.set_background_color(Some(c));
+                if let Some(i) = logo.clone() { let _ = w.set_icon(i); }
+            }
+        }
+        if let (Some(t), Some(i)) = (self.tray.lock().unwrap().as_ref(), logo) { let _ = t.set_icon(Some(i)); }
     }
 
     pub fn prefs(&self) -> Value {
@@ -63,7 +82,42 @@ impl Ctx {
             "volume": s.num("volume").unwrap_or(0.7), "theme": s.str("theme").filter(|t| THEMES.contains(t)).unwrap_or("graphite"), "port": port })
     }
 
-    pub fn is_on(&self) -> bool { self.store.lock().unwrap().on() }
+    /// Developer mode: Music and the Companion are available only while this is true.
+    pub fn dev_mode(&self) -> bool {
+        crate::unlock::configured() && crate::unlock::session() == Some(crate::unlock::Role::Dev)
+    }
+
+    /// "dev", "user" or "none": who is signed in. The page only ever shows what this says.
+    pub fn role(&self) -> &'static str {
+        match crate::unlock::session() { Some(crate::unlock::Role::Dev) if self.dev_mode() => "dev", Some(_) => "user", None => "none" }
+    }
+
+    pub fn set_user_in(&self, signed_in: bool) {
+        crate::unlock::set_session(if signed_in { Some(crate::unlock::Role::User) } else { None });
+        self.push_settings();
+        self.push_ui();
+        self.push_status();
+    }
+
+    pub fn set_dev_mode(&self, enabled: bool) {
+        {
+            crate::unlock::set_session(if enabled { Some(crate::unlock::Role::Dev) } else { None });
+        }
+        if enabled {
+            let on = self.store.lock().unwrap().on();
+            self.set_power(on);
+        } else {
+            let _ = self.app.emit_to("main", "music", json!({ "action": "pause", "id": null }));
+            if let Some(w) = self.app.get_webview_window("main") { crate::hide_window(&w); }
+            if let Some(w) = self.app.get_webview_window("companions") { let _ = w.close(); }
+        }
+        self.rebuild_tray();
+        self.push_settings();
+        self.push_ui();
+        self.push_status();
+    }
+
+    pub fn is_on(&self) -> bool { self.dev_mode() && self.store.lock().unwrap().on() }
 
     pub fn status_json(&self) -> Value {
         json!({ "on": self.is_on(), "unread": self.store.lock().unwrap().pending().len(), "music": self.music_state.lock().unwrap().clone() })
@@ -76,6 +130,11 @@ impl Ctx {
     }
 
     pub fn set_power(&self, on: bool) {
+        if !self.dev_mode() {   // the desktop companion is part of Developer mode; keep it hidden
+            if let Some(w) = self.app.get_webview_window("main") { crate::hide_window(&w); }
+            self.rebuild_tray();
+            return;
+        }
         {
             let mut s = self.store.lock().unwrap();
             s.state.insert("on".into(), json!(on));
@@ -115,6 +174,7 @@ impl Ctx {
     }
 
     pub fn music_command(&self, action: &str, id: Option<i64>) {
+        if !self.dev_mode() { return; }
         if !self.is_on() {
             if !["play", "toggle", "play-id"].contains(&action) { return; }
             self.set_power(true);
@@ -122,6 +182,7 @@ impl Ctx {
         self.send("music", json!({ "action": action, "id": id }));
     }
     pub fn send_music_list(&self) {
+        if !self.dev_mode() { return; }
         self.send("music-list", self.music.tracks());
         self.push_settings();
         self.push_status();
@@ -134,11 +195,19 @@ impl Ctx {
         let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
         let sep = || PredefinedMenuItem::separator(app);
         let menu = Menu::new(app)?;
-        menu.append(&item("power", if on { "Turn off" } else { "Turn on" })?)?;
-        menu.append(&item("wm_open", "Work Manager…")?)?;
+        let dev = self.dev_mode();
+        if dev { menu.append(&item("power", if on { "Turn off" } else { "Turn on" })?)?; }
+        menu.append(&item("wm_open", "Work Management…")?)?;
         let (label, checked, enabled) = self.wm.menu_label();
         menu.append(&CheckMenuItem::with_id(app, "wm_toggle", label, enabled, checked, None::<&str>)?)?;
         menu.append(&sep()?)?;
+        if !dev {
+            if let Some(u) = self.update.lock().unwrap().as_ref() {
+                menu.append(&item("update", &format!("Update to v{}…", u["version"].as_str().unwrap_or("")))?)?;
+            }
+            menu.append(&item("quit", "Quit")?)?;
+            return Ok(menu);
+        }
         menu.append(&item("ball", "Throw a ball")?)?;
         menu.append(&item("cookie", "Give a cookie")?)?;
         menu.append(&item("dance", "Dance")?)?;
@@ -175,18 +244,20 @@ impl Ctx {
     pub fn rebuild_tray(&self) {
         let Ok(menu) = self.build_menu() else { return };
         let name = self.config.lock().unwrap().name.clone();
-        let tip = format!("{name} ({})", if self.is_on() { "on" } else { "off" });
+        let tip = if self.dev_mode() { format!("{name} ({})", if self.is_on() { "on" } else { "off" }) } else { "Work Management".to_string() };
         if let Some(t) = self.tray.lock().unwrap().as_ref() { let _ = t.set_menu(Some(menu)); let _ = t.set_tooltip(Some(tip)); }
     }
 
     pub fn create_tray(self: &Arc<Self>) -> tauri::Result<()> {
         let me = self.clone();
-        let tray = TrayIconBuilder::with_id("mimi")
-            .icon(tauri::image::Image::from_bytes(include_bytes!("../../assets/tray.png"))?)
+        let tray = TrayIconBuilder::with_id("workmgmt")
+            .icon(self.logo().ok_or_else(|| tauri::Error::AssetNotFound("logo".into()))?)
             .menu(&self.build_menu()?)
             .show_menu_on_left_click(false)
             .on_tray_icon_event(move |_t, ev| {
-                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev { me.set_power(!me.is_on()); }
+                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                    if me.dev_mode() { me.set_power(!me.is_on()); } else { crate::cmds::open_status(&me); }
+                }
             })
             .build(&self.app)?;
         *self.tray.lock().unwrap() = Some(tray);
@@ -195,6 +266,7 @@ impl Ctx {
     }
 
     pub fn menu_event(self: &Arc<Self>, id: &str) {
+        if !self.dev_mode() && !matches!(id, "wm_open" | "wm_toggle" | "update" | "quit") { return; }
         match id {
             "power" => self.set_power(!self.is_on()),
             "wm_open" => crate::cmds::open_status(self),
