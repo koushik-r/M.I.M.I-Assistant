@@ -20,7 +20,7 @@ pub fn clean(body: &Value) -> Option<Value> {
 }
 
 fn yt_page(id: &str) -> String {
-    format!(r#"<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000"><div id="p"></div><script>
+    format!(r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin"><body style="margin:0;background:#000"><div id="p"></div><script>
 var player, ready = false, pending = [], vol = 0.7;
 function send(m) {{ parent.postMessage(m, '*'); }}
 function run(m) {{ if (m.c === 'play') player.playVideo(); else if (m.c === 'pause') player.pauseVideo(); else if (m.c === 'volume') {{ vol = m.v; player.setVolume(Math.round(m.v * 100)); }} }}
@@ -56,7 +56,7 @@ fn handle(ctx: &Arc<Ctx>, mut req: Request) {
             let v = query.split('&').find_map(|kv| kv.strip_prefix("v=")).unwrap_or("");
             if !crate::music::video_ok(v) { return json_reply(req, 400, json!({ "error": "bad video id" })); }
             let csp = "default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'unsafe-inline'; img-src https:";
-            return { let _ = req.respond(Response::from_string(yt_page(v)).with_header(header("Content-Type", "text/html; charset=utf-8")).with_header(header("Cache-Control", "no-store")).with_header(header("Content-Security-Policy", csp))); };
+            return { let _ = req.respond(Response::from_string(yt_page(v)).with_header(header("Content-Type", "text/html; charset=utf-8")).with_header(header("Cache-Control", "no-store")).with_header(header("Referrer-Policy", "strict-origin-when-cross-origin")).with_header(header("Content-Security-Policy", csp))); };
         }
         return json_reply(req, 404, json!({ "error": "not found" }));
     }
@@ -96,5 +96,7 @@ mod tests {
         assert!(a.get("junk").is_none());
         assert!(host_ok("127.0.0.1:47800") && host_ok("localhost") && !host_ok("evil.com") && !host_ok("127.0.0.1.evil.com:80"));
         assert!(yt_page("abcdefghijk").contains("videoId: 'abcdefghijk'"));
+        // YouTube's embedded player needs the page's Referer (error 153 otherwise): the policy must never suppress it
+        assert!(yt_page("abcdefghijk").contains(r#"name="referrer" content="strict-origin-when-cross-origin""#));
     }
 }

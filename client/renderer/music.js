@@ -6,6 +6,8 @@ export function createMusic({ onChange, getPort = () => 47800 }) {
 
   let tracks = [], index = -1, failures = 0, vol = 0.7;
   let frame = null, ytPlaying = false;
+  const blocked = new Map(), retried = new Set();   // track id -> YouTube error code (this session); ids already retried once
+  let lastError = null;
   const isYt = () => !!current()?.videoId;
   const box = () => document.getElementById('ytbox');
   function unmount() { if (frame) { frame.remove(); frame = null; } ytPlaying = false; const b = box(); if (b) b.hidden = true; }
@@ -22,11 +24,15 @@ export function createMusic({ onChange, getPort = () => 47800 }) {
     if (e.data.yt === 'ready') cmd('volume', vol);
     else if (e.data.yt === 'state') {
       const s = e.data.s;
-      if (s === 1) { ytPlaying = true; failures = 0; changed(); }
+      if (s === 1) { ytPlaying = true; failures = 0; if (current()) blocked.delete(current().id); changed(); }
       else if (s === 2) { ytPlaying = false; changed(); }
       else if (s === 0) { ytPlaying = false; load(index + 1); play(); }
-    } else if (e.data.yt === 'error') {                 // not playable here (removed, or the owner blocks embedding): skip it
+    } else if (e.data.yt === 'error') {                 // not playable here (removed, or the owner blocks embedding): say why, then skip it
+      const code = Number(e.data.c) || 0, t = current();
+      if (code === 5 && t && !retried.has(t.id)) { retried.add(t.id); mount(); return; }   // 5 is often a hiccup in the player: try the same song once more
+      if (t) { blocked.set(t.id, code); lastError = { id: t.id, title: t.title, code }; }
       if (++failures > tracks.length) { failures = 0; unmount(); changed(); return; }
+      changed();
       load(index + 1); play();
     }
   });
@@ -34,7 +40,7 @@ export function createMusic({ onChange, getPort = () => 47800 }) {
   let avgBass = 0.15, level = 0, pulse = 0, lastBeat = -1, silent = 0, synth = 0, clock = 0;
 
   const current = () => tracks[index] || null;
-  const state = () => ({ playing: index >= 0 && (isYt() ? ytPlaying : !audio.paused && !audio.ended), title: current()?.title || '', count: tracks.length, index });
+  const state = () => ({ playing: index >= 0 && (isYt() ? ytPlaying : !audio.paused && !audio.ended), title: current()?.title || '', count: tracks.length, index, blocked: Object.fromEntries(blocked), lastError });
   const changed = () => onChange(state());
 
   function wire() {

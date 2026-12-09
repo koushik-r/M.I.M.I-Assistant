@@ -134,11 +134,31 @@ pub fn read(w: WebviewWindow, ctx: C) { if is_main(&w) { let mut s = ctx.store.l
 #[tauri::command]
 pub fn music_list(w: WebviewWindow, ctx: C) -> Value { if is_main(&w) { ctx.music.tracks() } else { json!([]) } }
 
+/// Songs YouTube would not play in the app this session: track id -> YouTube error code. Only whole numbers, at most 500 entries.
+fn clean_blocked(v: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    for (k, c) in v.as_object().into_iter().flatten().take(500) {
+        if let (true, Some(code)) = (k.len() <= 12 && k.bytes().all(|b| b.is_ascii_digit()), c.as_u64().filter(|c| *c <= 999)) { out.insert(k.clone(), json!(code)); }
+    }
+    Value::Object(out)
+}
+fn clean_last_error(v: &Value) -> Value {
+    match (v["id"].as_i64(), v["code"].as_u64()) {
+        (Some(id), Some(code)) if code <= 999 => json!({ "id": id, "code": code, "title": v["title"].as_str().unwrap_or("").chars().take(200).collect::<String>() }),
+        _ => Value::Null,
+    }
+}
+/// "Open on YouTube" for a song the app cannot play: a normal watch page in the browser, started by the person's click.
+#[tauri::command]
+pub fn music_open_youtube(w: WebviewWindow, ctx: C, v: String) -> bool {
+    is_status(&w) && ctx.has_companion() && crate::music::video_ok(&v) && ctx.app.opener().open_url(format!("https://www.youtube.com/watch?v={v}"), None::<&str>).is_ok()
+}
 #[tauri::command]
 pub fn music_state(w: WebviewWindow, ctx: C, s: Value) {
     if !is_main(&w) || !s.is_object() { return; }
     let title: String = s["title"].as_str().unwrap_or("").chars().take(200).collect();
-    *ctx.music_state.lock().unwrap() = json!({ "playing": s["playing"] == true, "title": title, "count": s["count"].as_f64().unwrap_or(0.0) });
+    *ctx.music_state.lock().unwrap() = json!({ "playing": s["playing"] == true, "title": title, "count": s["count"].as_f64().unwrap_or(0.0),
+        "blocked": clean_blocked(&s["blocked"]), "lastError": clean_last_error(&s["lastError"]) });
     ctx.rebuild_tray();
     ctx.push_settings();
     ctx.push_status();
@@ -653,6 +673,13 @@ pub fn lock_dev_generate(w: WebviewWindow, id: String, password: String) -> Valu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn music_failures_are_cleaned() {
+        let b = super::clean_blocked(&serde_json::json!({ "3": 101, "x": 5, "4": 99999, "5": "no" }));
+        assert_eq!(b, serde_json::json!({ "3": 101 }));
+        assert!(super::clean_last_error(&serde_json::json!({ "id": 3, "code": 150, "title": "A" }))["code"] == 150);
+        assert!(super::clean_last_error(&serde_json::json!({ "id": "x" })).is_null());
+    }
     use super::*;
     #[test]
     fn only_devops_https_links() {

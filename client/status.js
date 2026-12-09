@@ -642,6 +642,16 @@ function trackRow(t, handlers, now) {
   row.append(el('div', 'track-art', '♫'), main, ...handlers);
   return row;
 }
+/* why YouTube refused a song (the player's error codes) and what can be done about it */
+const YT_WHY = {
+  100: 'The video was removed or is private.',
+  101: 'Its owner does not allow it to play in other apps.',
+  150: 'Its owner does not allow it to play in other apps.',
+  153: 'YouTube refused the player here (no referrer was sent).',
+  2: 'YouTube says this is not a valid video.',
+  5: 'The player could not play it.',
+};
+const ytWhy = (code) => YT_WHY[code] || `YouTube would not play it (error ${code}).`;
 function drawMusic(force) {
   const sig = JSON.stringify([mus.tracks, mus.state, mus.results, mus.msg, mus.busy, [...mus.added], mus.youtubeSet, prefs.view]);
   if (!force && sig === musSig) return;
@@ -680,10 +690,15 @@ function drawMusic(force) {
     if (!tracks.length) pbox.append(el('div', 'empty', 'No songs yet. Search and press ＋ to add some.'));
     for (const t of tracks) {
       const isNow = nowT === t.title && mus.state.playing;
+      const bad = (mus.state.blocked || {})[t.id];   // YouTube refused this song earlier this session
       const play = btn('▶', 'small', 'Play this song', () => api.music.play(t.id));
       const rm = btn('✕', 'small secondary', 'Remove from playlist (nothing is deleted)', () => api.music.remove(t.id));
       if (compact) { const r = el('div', 'mini-track' + (isNow ? ' now' : '')); r.append(el('span', '', `${t.title}${t.artist ? ' · ' + t.artist : ''}`), play); pbox.append(r); }
-      else pbox.append(trackRow({ title: t.title, sub: t.artist || '' }, [play, rm], isNow));
+      else {
+        const extra = [];
+        if (bad && t.videoId) extra.push(btn('Open on YouTube', 'small secondary', 'Play it on youtube.com in your browser', () => api.music.openYoutube(t.videoId)));
+        pbox.append(trackRow({ title: t.title, sub: bad ? `⚠ ${ytWhy(bad)}` : (t.artist || '') }, [play, ...extra, rm], isNow));
+      }
     }
   }
 }
@@ -693,6 +708,10 @@ async function loadMusic() {
   try {
     const m = await api.music.get();
     if (!m) return;
+    const le = m.state && m.state.lastError;
+    if (le && `${le.id}:${le.code}` !== mus.lastErrKey) {      // tell the person once why a song was skipped
+      mus.lastErrKey = `${le.id}:${le.code}`; mus.msg = `"${le.title || 'This song'}" was skipped. ${ytWhy(le.code)}`; mus.msgCls = 'err';
+    }
     mus.tracks = m.tracks; mus.state = m.state; mus.volume = m.volume; mus.youtubeSet = !!m.youtubeSet;
     drawMusic();
   } catch { /* window closing */ }

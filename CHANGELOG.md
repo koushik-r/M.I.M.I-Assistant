@@ -11,6 +11,9 @@ attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md .
 - **Work priority applies in Auto mode only.** In Manual mode you choose which cards to start, so the priority types and states are not used; the table shows the priority order only in Auto mode.
 - **Choose what Claude gets from the card** (Settings, Work Manager, Work items): tick *Description* and *Acceptance criteria* (on by default), *Links*, *Comments* and *Attachments* (off by default). For attachments, pick the file types to use (PDF, pictures, TXT, EML, CSV, JSON and more) from a dropdown. Attachments are downloaded with your read-only sign-in (max 5 files, 10 MB each, 25 MB in all) and handed to Claude as local files; the token is never shown to Claude, only this organization's attachment addresses are fetched, file contents must match their type, and the files are deleted when the card is done. Comments, links and files are marked as untrusted data in the prompt.
 
+### Music
+- **YouTube songs that would not play are explained, not skipped in silence.** The player now always sends its Referer (YouTube's error 153), retries a one-off player error once, and when YouTube refuses a song the Music tab shows why (removed or private, or the owner blocks other apps) with an *Open on YouTube* button. Songs whose owner blocks embedding or that are region or age restricted still cannot play inside the app: YouTube does not allow working around that.
+
 ## 1.2.0 (2026-12-09)
 
 ### Work Manager
