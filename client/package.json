@@ -1,6 +1,6 @@
 {
   "name": "work-management",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "3D desktop companion",
   "scripts": {
     "build:work-manager": "powershell -NoProfile -ExecutionPolicy Bypass -File ../server/build-release.ps1",

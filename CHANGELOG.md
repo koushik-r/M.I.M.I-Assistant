@@ -4,7 +4,7 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
-## Unreleased
+## 1.2.2 (2026-12-09)
 
 ### Work Manager
 - **Refresh shows how long it has been running.** While a sync runs the button reads *Refreshing… 12s* and counts up, so a slow sync can be told from a stuck one; after a minute its tooltip says it is taking longer than usual.
