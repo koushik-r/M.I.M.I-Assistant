@@ -45,7 +45,9 @@
     remove: (id) => invoke('music_remove', { id }),
     clear: () => invoke('music_clear'),
     play: (id) => invoke('music_play', { id }),
-    openYoutube: (v) => invoke('music_open_youtube', { v }),
+    ytView: (x, y, width, height, active, show, url) => invoke('yt_view', { x, y, width, height, active, show, url }),
+    ytStatus: () => invoke('yt_status'),
+    ytClose: () => invoke('yt_close'),
     cmd: (action) => invoke('music_cmd', { action }),
     volume: (v) => invoke('music_setvolume', { v }),
   };

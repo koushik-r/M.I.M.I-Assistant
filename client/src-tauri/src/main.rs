@@ -201,7 +201,7 @@ fn main() {
             cmds::wm_stop, cmds::wm_restart, cmds::az_login, cmds::az_status, cmds::ui_get, cmds::ui_set, cmds::work_manager_get,
             cmds::graph_get, cmds::graph_save, cmds::graph_now, cmds::repo_branches, cmds::work_manager_pollminutes, cmds::work_manager_idleminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
-            cmds::work_manager_answer, cmds::music_get, cmds::music_open_youtube, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
+            cmds::work_manager_answer, cmds::music_get, cmds::yt_view, cmds::yt_status, cmds::yt_close, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
             cmds::session_get, cmds::sign_in, cmds::create_account, cmds::sign_out, cmds::user_save, cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
             cmds::lock_status, cmds::lock_unlock, cmds::lock_dev_generate,
         ])

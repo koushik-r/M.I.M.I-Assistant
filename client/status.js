@@ -612,7 +612,6 @@ function render(s) {
 async function tick() {
   if (gated) return;
   try { render(await api.get()); } catch { /* window closing */ }
-  loadMusic();
 }
 $('ncOpen').onclick = () => api.openSettings('workManager');
 api.onRefresh(() => tick());
@@ -631,118 +630,38 @@ $('sendAll').onclick = async () => {
   setTimeout(tick, 2500);
 };
 
-/* ===================== music ===================== */
-const mus = { tracks: [], state: { playing: false, title: '', count: 0 }, volume: 0.7, youtubeSet: false, q: '', lang: '', results: [], msg: '', msgCls: '', busy: false, added: new Set() };
-let musSig = '';
-const fmtDur = (s) => (s > 0 ? ` ${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}` : '');
-const IDS = (c) => (c ? 'c_' : '');
-function trackRow(t, handlers, now) {
-  const row = el('div', 'track-row' + (now ? ' now' : ''));
-  const main = el('div', 'track-main'); main.append(el('strong', '', t.title), el('span', '', t.sub || ''));
-  row.append(el('div', 'track-art', '♫'), main, ...handlers);
-  return row;
+/* ===================== YouTube: the real site, shown inside this window (or hidden, still playing) ===================== */
+const ytWant = () => localStorage.getItem('ytShow') !== '0';
+let yt = { open: false, title: '' }, ytStopped = false, ytGo = null, ytKey = '';
+function ytOnScreen() {      // the YouTube page is the visible one and nothing is drawn over it
+  const host = $('ytHost');
+  return !!host && host.offsetParent !== null && $('settingsLayer').hidden && !modalOpen && !gated && !document.hidden;
 }
-/* why YouTube refused a song (the player's error codes) and what can be done about it */
-const YT_WHY = {
-  100: 'The video was removed or is private.',
-  101: 'Its owner does not allow it to play in other apps.',
-  150: 'Its owner does not allow it to play in other apps.',
-  153: 'YouTube refused the player here (no referrer was sent).',
-  2: 'YouTube says this is not a valid video.',
-  5: 'The player could not play it.',
-};
-const ytWhy = (code) => YT_WHY[code] || `YouTube would not play it (error ${code}).`;
-function drawMusic(force) {
-  const sig = JSON.stringify([mus.tracks, mus.state, mus.results, mus.msg, mus.busy, [...mus.added], mus.youtubeSet, prefs.view]);
-  if (!force && sig === musSig) return;
-  musSig = sig;
-  const nowT = mus.state.title;
-  const label = `${mus.tracks.length} song${mus.tracks.length === 1 ? '' : 's'}`;
-  $('mCount').textContent = label; $('cCount').textContent = label;
-  const nowText = mus.state.title ? `${mus.state.playing ? '▶' : '⏸'} ${mus.state.title}` : 'Nothing playing';
-  $('now').textContent = nowText; $('c_now').textContent = nowText;
-  $('count').textContent = `${mus.tracks.length} song${mus.tracks.length === 1 ? '' : 's'} in your playlist`;
-  for (const p of ['mPlay', 'c_mPlay']) $(p).textContent = mus.state.playing ? '⏸' : '▶';
-  for (const b of ['mPrev', 'mPlay', 'mNext', 'c_mPrev', 'c_mPlay', 'c_mNext']) $(b).disabled = !mus.tracks.length;
-  $('clearAll').disabled = !mus.tracks.length;
-  if (document.activeElement !== $('vol')) $('vol').value = mus.volume;
-  $('jamHint').hidden = mus.youtubeSet;
-  for (const id of ['mmsg', 'c_mmsg']) { $(id).textContent = mus.msg; $(id).className = 'tiny' + (mus.msgCls === 'err' ? ' err' : ''); }
-  for (const id of ['msearch', 'c_msearch']) $(id).disabled = mus.busy;
-
-  for (const compact of [false, true]) {
-    const p = IDS(compact);
-    const rbox = $(p + 'mresults'); rbox.replaceChildren();
-    const results = compact ? mus.results.slice(0, 4) : mus.results;
-    if (!results.length && !compact) rbox.append(el('div', 'empty', 'Search for a song, artist or mix, or press Trending.'));
-    for (const t of results) {
-      const play = btn(compact ? '▶' : '▶ Play', 'small', 'Add and play now');
-      const add = btn(added(t) ? '✓' : '＋', 'small secondary', 'Add to your playlist'); add.disabled = added(t);
-      const done = (res) => { if (!res.ok) { mus.msg = res.error; mus.msgCls = 'err'; } else mus.added.add(t.rid); drawMusic(true); loadMusic(); };
-      play.onclick = async () => done(await api.music.add(t.rid, true));
-      add.onclick = async () => done(await api.music.add(t.rid, false));
-      const sub = (t.artist || '') + fmtDur(t.duration);
-      if (compact) { const r = el('div', 'mini-track'); r.append(el('span', '', `${t.title}${t.artist ? ' · ' + t.artist : ''}`), play); rbox.append(r); }
-      else rbox.append(trackRow({ title: t.title, sub }, [play, add]));
-    }
-    const pbox = $(p + 'tracks'); pbox.replaceChildren();
-    const tracks = compact ? mus.tracks.slice(0, 4) : mus.tracks;
-    if (!tracks.length) pbox.append(el('div', 'empty', 'No songs yet. Search and press ＋ to add some.'));
-    for (const t of tracks) {
-      const isNow = nowT === t.title && mus.state.playing;
-      const bad = (mus.state.blocked || {})[t.id];   // YouTube refused this song earlier this session
-      const play = btn('▶', 'small', 'Play this song', () => api.music.play(t.id));
-      const rm = btn('✕', 'small secondary', 'Remove from playlist (nothing is deleted)', () => api.music.remove(t.id));
-      if (compact) { const r = el('div', 'mini-track' + (isNow ? ' now' : '')); r.append(el('span', '', `${t.title}${t.artist ? ' · ' + t.artist : ''}`), play); pbox.append(r); }
-      else {
-        const extra = [];
-        if (bad && t.videoId) extra.push(btn('Open on YouTube', 'small secondary', 'Play it on youtube.com in your browser', () => api.music.openYoutube(t.videoId)));
-        pbox.append(trackRow({ title: t.title, sub: bad ? `⚠ ${ytWhy(bad)}` : (t.artist || '') }, [play, ...extra, rm], isNow));
-      }
-    }
-  }
+function ytDraw() {
+  const hidden = !ytWant(), msg = ytStopped ? 'YouTube is stopped.' : hidden ? 'Video hidden. It keeps playing.' : yt.open ? '' : 'Opening YouTube…';
+  const now = ytStopped || !yt.open ? 'Not open' : yt.title ? `${hidden ? 'Playing (video hidden)' : 'Watching'}: ${yt.title}` : (hidden ? 'Video hidden: nothing playing yet' : 'Search for anything to play');
+  $('ytNow').textContent = now; $('c_ytNow').textContent = now; $('ytMsg').textContent = msg;
+  $('ytToggle').textContent = hidden ? 'Show video' : 'Hide video';
+  $('ytStop').textContent = ytStopped ? 'Open YouTube' : 'Stop'; $('c_ytStop').hidden = ytStopped || !yt.open;
 }
-const added = (t) => mus.added.has(t.rid);
-
-async function loadMusic() {
+async function ytSync() {
   try {
-    const m = await api.music.get();
-    if (!m) return;
-    const le = m.state && m.state.lastError;
-    if (le && `${le.id}:${le.code}` !== mus.lastErrKey) {      // tell the person once why a song was skipped
-      mus.lastErrKey = `${le.id}:${le.code}`; mus.msg = `"${le.title || 'This song'}" was skipped. ${ytWhy(le.code)}`; mus.msgCls = 'err';
-    }
-    mus.tracks = m.tracks; mus.state = m.state; mus.volume = m.volume; mus.youtubeSet = !!m.youtubeSet;
-    drawMusic();
+    const on = ytOnScreen() && !ytStopped, r = $('ytHost').getBoundingClientRect();
+    const key = [on, ytWant(), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), ytGo].join();
+    if (key !== ytKey || !yt.open) {
+      ytKey = key;
+      yt = await api.music.ytView(r.x, r.y, r.width, r.height, on, ytWant(), ytGo); ytGo = null;
+    } else yt = await api.music.ytStatus();
+    ytDraw();
   } catch { /* window closing */ }
 }
-
-async function doSearch() {
-  const q = mus.q.trim();
-  if (q.length < 2 && !mus.lang) { mus.msg = 'Type at least 2 characters'; mus.msgCls = 'err'; drawMusic(true); return; }
-  mus.msg = 'Searching…'; mus.msgCls = ''; mus.busy = true; drawMusic(true);
-  const r = await api.music.search('youtube', q, mus.lang);
-  mus.busy = false;
-  if (!r.ok) { mus.results = []; mus.msg = r.error; mus.msgCls = 'err'; drawMusic(true); return; }
-  mus.results = r.results; mus.added = new Set();
-  mus.msg = r.results.length ? `${r.results.length} found${r.cached ? ' (saved search, no quota used)' : ''}` : 'Nothing found. Try another word.'; mus.msgCls = r.results.length ? '' : 'err';
-  drawMusic(true);
-}
-for (const p of ['', 'c_']) {
-  $(p + 'mq').oninput = (e) => { mus.q = e.target.value; const o = $((p ? '' : 'c_') + 'mq'); if (o.value !== mus.q) o.value = mus.q; };
-  $(p + 'mq').onkeydown = (e) => { if (e.key === 'Enter') doSearch(); };
-  $(p + 'mlang').onchange = (e) => { mus.lang = e.target.value; $((p ? '' : 'c_') + 'mlang').value = mus.lang; doSearch(); };
-  $(p + 'msearch').onclick = () => doSearch();
-  $(p + 'mPrev').onclick = () => api.music.cmd('prev');
-  $(p + 'mPlay').onclick = () => api.music.cmd('toggle');
-  $(p + 'mNext').onclick = () => api.music.cmd('next');
-}
-$('clearAll').onclick = () => { if (confirm('Remove every song from the playlist? Your files are not deleted.')) { api.music.clear(); setTimeout(loadMusic, 300); } };
-$('vol').oninput = () => api.music.volume(Number($('vol').value));
-$('jamOpen').onclick = () => api.openSettings('music');
-api.music.languages().then((ls) => {
-  for (const id of ['mlang', 'c_mlang']) for (const l of ls) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.label; $(id).append(o); }
-});
+$('ytToggle').onclick = () => { localStorage.setItem('ytShow', ytWant() ? '0' : '1'); ytKey = ''; ytSync(); };
+$('ytHome').onclick = () => { ytStopped = false; ytGo = 'https://www.youtube.com/'; ytKey = ''; ytSync(); };
+$('ytStop').onclick = async () => { if (ytStopped) { ytStopped = false; ytKey = ''; ytSync(); } else { ytStopped = true; yt = await api.music.ytClose(); ytKey = ''; ytDraw(); } };
+$('c_ytOpen').onclick = () => { ytStopped = false; prefs.service = 'music'; setPref('view', 'focus'); window.uiPrefs.set('service', 'music'); ytKey = ''; };
+$('c_ytStop').onclick = () => $('ytStop').click();
+window.addEventListener('resize', () => { ytKey = ''; ytSync(); });
+setInterval(ytSync, 500);
 
 /* ===================== self-lock screen: checked before anything else, even the sign-in gate =====================
  * A lock can trip in the background (a debugger just attached, too many wrong sign-ins) while this

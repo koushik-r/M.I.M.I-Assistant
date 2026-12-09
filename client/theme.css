@@ -337,3 +337,7 @@ body.modal-open{overflow:hidden}
 .pchip .x{border:0;background:none;color:inherit;cursor:pointer;font-size:11px;line-height:1;padding:2px 4px;border-radius:50%;opacity:.7}
 .pchip .x:hover{opacity:1;background:#0002}
 .picker select{width:100%}
+
+/* YouTube: the page itself is drawn by a native view placed over .yt-host, so this box only reserves the space */
+.yt-host{position:relative;margin-top:12px;height:calc(100vh - 250px);min-height:360px;border-radius:12px;background:#000;overflow:hidden}
+.yt-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted,#9a93b5);font-size:14px;text-align:center;padding:20px}

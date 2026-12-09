@@ -4,6 +4,7 @@ use crate::wm;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::menu::ContextMenu;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -148,10 +149,85 @@ fn clean_last_error(v: &Value) -> Value {
         _ => Value::Null,
     }
 }
-/// "Open on YouTube" for a song the app cannot play: a normal watch page in the browser, started by the person's click.
+/// What the YouTube window is showing (its page title, "- YouTube" removed); empty on the home or search pages.
+static YT_TITLE: Mutex<String> = Mutex::new(String::new());
+static YT_BUILDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Where the YouTube page belongs inside the Work Manager window (CSS pixels from its top-left corner) and whether it is on screen.
+static YT_PLACE: Mutex<(f64, f64, f64, f64, bool)> = Mutex::new((0.0, 0.0, 1.0, 1.0, false));
+const YT_VIEW: &str = "ytwatch";
+fn yt_title(raw: &str) -> String {
+    let t = raw.trim().trim_end_matches("- YouTube").trim().replace("&quot;", "\"").replace("&amp;", "&").replace("&#39;", "'");
+    if t.eq_ignore_ascii_case("youtube") { String::new() } else { t.chars().take(200).collect() }
+}
+/// Only YouTube's own pages may be opened in the view.
+fn yt_url_ok(u: &str) -> Option<tauri::Url> {
+    u.parse::<tauri::Url>().ok().filter(|u| u.scheme() == "https" && matches!(u.host_str(), Some("www.youtube.com" | "m.youtube.com")))
+}
+fn yt_state(app: &AppHandle) -> Value {
+    json!({ "open": app.get_webview_window(YT_VIEW).is_some(), "title": YT_TITLE.lock().unwrap().clone() })
+}
+/// Keeps the borderless YouTube window exactly over its place in the Work Manager window, and hidden whenever that
+/// place is not on screen (another tab, Settings, a dialog, the window minimized) or the person chose to hide the video.
+/// Hiding never stops it playing. Runs for as long as the YouTube window exists.
+fn yt_follow(app: AppHandle) {
+    use tauri::{PhysicalPosition, PhysicalSize};
+    let mut last: Option<(i32, i32, u32, u32, bool)> = None;
+    loop {
+        std::thread::sleep(Duration::from_millis(60));
+        let Some(yt) = app.get_webview_window(YT_VIEW) else { return };
+        let Some(st) = app.get_webview_window("status") else { let _ = yt.hide(); continue };
+        let (x, y, w, h, on) = *YT_PLACE.lock().unwrap();
+        let on = on && st.is_visible().unwrap_or(false) && !st.is_minimized().unwrap_or(false);
+        let (Ok(p), sf) = (st.inner_position(), st.scale_factor().unwrap_or(1.0)) else { continue };
+        let now = (p.x + (x * sf).round() as i32, p.y + (y * sf).round() as i32, (w * sf).round().max(1.0) as u32, (h * sf).round().max(1.0) as u32, on);
+        if last == Some(now) { continue; }
+        if last.map(|l| (l.0, l.1)) != Some((now.0, now.1)) { let _ = yt.set_position(PhysicalPosition::new(now.0, now.1)); }
+        if last.map(|l| (l.2, l.3)) != Some((now.2, now.3)) { let _ = yt.set_size(PhysicalSize::new(now.2, now.3)); }
+        if last.map(|l| l.4) != Some(on) { if on { let _ = yt.show(); } else { let _ = yt.hide(); } }
+        last = Some(now);
+    }
+}
+/// The YouTube page shown over the area the page reports (`x y w h`, pixels inside the Work Manager window).
+/// `active` is whether that area is on screen (the YouTube tab is open and nothing covers it); the window is created on first
+/// use. `show` false keeps it hidden: it keeps playing, you just hear it. `url` navigates it (YouTube pages only).
+/// It is YouTube's own site, ads and sign-in included, so the person can search for and watch anything; the window has no
+/// access to the app (no capability is granted to its label). Built off the command thread: building a window inside a
+/// synchronous command deadlocks on Windows.
 #[tauri::command]
-pub fn music_open_youtube(w: WebviewWindow, ctx: C, v: String) -> bool {
-    is_status(&w) && ctx.has_companion() && crate::music::video_ok(&v) && ctx.app.opener().open_url(format!("https://www.youtube.com/watch?v={v}"), None::<&str>).is_ok()
+pub fn yt_view(w: WebviewWindow, ctx: C, x: f64, y: f64, width: f64, height: f64, active: bool, show: bool, url: Option<String>) -> Value {
+    if !(is_status(&w) && ctx.has_companion()) { return json!({ "open": false, "title": "" }); }
+    *YT_PLACE.lock().unwrap() = (x, y, width.clamp(1.0, 8000.0), height.clamp(1.0, 8000.0), active && show);
+    let app = ctx.app.clone();
+    let go = url.as_deref().and_then(yt_url_ok);
+    if let Some(v) = app.get_webview_window(YT_VIEW) {
+        if let Some(u) = go { std::thread::spawn(move || { let _ = v.navigate(u); }); }
+    } else if active && !YT_BUILDING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        std::thread::spawn(move || {
+            YT_TITLE.lock().unwrap().clear();
+            let start = go.or_else(|| yt_url_ok("https://www.youtube.com/")).unwrap();
+            let mut b = WebviewWindowBuilder::new(&app, YT_VIEW, WebviewUrl::External(start))
+                .title("YouTube").decorations(false).resizable(false).skip_taskbar(true).shadow(false).visible(false).focused(false)
+                .inner_size(400.0, 300.0)
+                .on_document_title_changed(|_, t| { *YT_TITLE.lock().unwrap() = yt_title(&t); });
+            if let Some(st) = app.get_webview_window("status") { if let Ok(h) = st.hwnd() { b = b.owner_raw(h); } }
+            let built = b.build().is_ok();
+            YT_BUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
+            if built { std::thread::spawn({ let app = app.clone(); move || yt_follow(app) }); }
+        });
+    }
+    yt_state(&ctx.app)
+}
+/// Whether the YouTube window exists and what it is showing.
+#[tauri::command]
+pub fn yt_status(w: WebviewWindow, ctx: C) -> Value {
+    if !(is_status(&w) && ctx.has_companion()) { return json!({ "open": false, "title": "" }); }
+    yt_state(&ctx.app)
+}
+/// Stops YouTube: closes the window (and its sound).
+#[tauri::command]
+pub fn yt_close(w: WebviewWindow, ctx: C) -> Value {
+    if is_status(&w) && ctx.has_companion() { if let Some(v) = ctx.app.get_webview_window(YT_VIEW) { let _ = v.destroy(); } YT_TITLE.lock().unwrap().clear(); }
+    yt_state(&ctx.app)
 }
 #[tauri::command]
 pub fn music_state(w: WebviewWindow, ctx: C, s: Value) {

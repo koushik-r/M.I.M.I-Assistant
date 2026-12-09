@@ -287,7 +287,7 @@ fn yt_get(path: &str, params: &[(&str, String)], key: &str) -> Result<Value, Str
 
 fn search_youtube(query: &str, key: &str) -> Result<Vec<Track>, String> {
     if key.len() < 20 || key.len() > 80 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
-        return Err("YouTube needs a free API key. Create one in Google Cloud Console (enable \"YouTube Data API v3\") and enter it in Settings > Music.".into());
+        return Err("YouTube needs a free API key. Create one in Google Cloud Console (enable \"YouTube Data API v3\") and enter it in Settings > YouTube.".into());
     }
     let s = yt_get("search", &[("part", "snippet".into()), ("type", "video".into()), ("videoCategoryId", "10".into()), ("videoEmbeddable", "true".into()), ("maxResults", MAX_RESULTS.to_string()), ("q", query.into())], key)?;
     let items = s["items"].as_array().cloned().unwrap_or_default();

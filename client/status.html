@@ -141,7 +141,7 @@
 
   <nav class="service-tabs" id="tabs">
     <button class="service-tab" data-service="work"><span>▤</span> Work Manager <span class="tab-active" hidden>ACTIVE</span></button>
-    <button class="service-tab" data-service="music"><span>♫</span> Music <span class="tab-active" hidden>ACTIVE</span></button>
+    <button class="service-tab" data-service="music"><span>♫</span> YouTube <span class="tab-active" hidden>ACTIVE</span></button>
   </nav>
 
   <main id="focus">
@@ -200,39 +200,18 @@
     </div>
 
     <div id="musicView" hidden>
-      <div class="music-layout">
-        <section class="panel panel-pad">
-          <div class="section-head">
-            <div><h2>Music</h2><div class="tiny">Find music and organize your playlist</div></div>
-            <span class="status-chip blue" id="mCount">0 songs</span>
+      <section class="panel panel-pad yt-panel">
+        <div class="section-head">
+          <div><h2>YouTube</h2><div class="tiny" id="ytNow">Not open</div></div>
+          <div class="bar">
+            <button class="btn small secondary" id="ytHome" title="Back to the YouTube home page">Home</button>
+            <button class="btn small secondary" id="ytToggle">Hide video</button>
+            <button class="btn small secondary" id="ytStop">Stop</button>
           </div>
-          <div class="search-box" style="margin-top:14px"><span class="muted">⌕</span><input id="mq" type="text" maxlength="80" autocomplete="off" placeholder="Search a song, artist or mix…"></div>
-          <div class="filter-row">
-                        <div class="filter-control"><label for="mlang">Language</label><select class="field" id="mlang"><option value="">Any language</option></select></div>
-            <button class="btn" id="msearch">Search</button>
-          </div>
-          <div class="note-line" id="jamHint" hidden><span id="jamHintText">No YouTube API key set.</span> <button class="btn small secondary" id="jamOpen">Add it in Settings</button></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:17px"><h3 style="margin:0;font-size:13px">Search results</h3><span class="tiny" id="mmsg"></span></div>
-          <div id="mresults"></div>
-          <div class="tiny" style="margin-top:12px">Pick any song and play it on demand. Songs play in YouTube's own player, so YouTube's ads can appear. Only what you type in the search box is sent.</div>
-        </section>
-        <aside class="panel panel-pad">
-          <div class="section-head"><h3>Your playlist</h3><button class="btn small secondary" id="clearAll">Clear</button></div>
-          <div id="tracks"></div>
-          <div class="player-box">
-            <div class="eyebrow">Now playing</div>
-            <strong id="now">Nothing playing</strong>
-            <div class="muted tiny" id="count"></div>
-            <div class="controls">
-              <button class="btn small secondary" id="mPrev" title="Previous">⏮</button>
-              <button class="btn small primary" id="mPlay" title="Play / pause">▶</button>
-              <button class="btn small secondary" id="mNext" title="Next">⏭</button>
-              <input id="vol" type="range" min="0" max="1" step="0.05" title="Volume">
-            </div>
-          </div>
-          <div class="tiny" style="margin-top:10px">Songs are streamed from the web while they play; nothing is downloaded to disk.</div>
-        </aside>
-      </div>
+        </div>
+        <div id="ytHost" class="yt-host"><div class="yt-msg" id="ytMsg"></div></div>
+        <div class="tiny" style="margin-top:8px">This is YouTube itself, so ads and sign-in work as on youtube.com. Hide the video to just listen: it keeps playing.</div>
+      </section>
     </div>
   </main>
 
@@ -245,21 +224,9 @@
     <div class="collage-grid" id="collageGrid">
       <section class="panel collage-panel work" id="cWorkPanel"><div class="panel-pad" id="cWork"></div></section>
       <section class="panel collage-panel music" id="cMusicPanel"><div class="panel-pad">
-        <div class="section-head"><h3>Music</h3><span class="status-chip blue" id="cCount">0 songs</span></div>
-        <div class="search-box" style="margin-top:12px"><span class="muted">⌕</span><input id="c_mq" type="text" maxlength="80" autocomplete="off" placeholder="Search a song, artist or mix"></div>
-        <div class="filter-row">
-                    <div class="filter-control"><label for="c_mlang">Language</label><select class="field" id="c_mlang"><option value="">Any language</option></select></div>
-        </div>
-        <div style="display:flex;gap:7px;margin-top:10px"><button class="btn small" id="c_msearch">Search</button><span class="tiny" id="c_mmsg" style="align-self:center"></span></div>
-        <div class="eyebrow" style="margin-top:15px">Search results</div>
-        <div id="c_mresults"></div>
-        <div class="eyebrow" style="margin-top:15px">Your playlist</div>
-        <div id="c_tracks"></div>
-        <div class="player-box">
-          <div class="eyebrow">Now playing</div>
-          <strong id="c_now">Nothing playing</strong>
-          <div class="controls"><button class="btn small secondary" id="c_mPrev">⏮</button><button class="btn small primary" id="c_mPlay">▶</button><button class="btn small secondary" id="c_mNext">⏭</button></div>
-        </div>
+        <div class="section-head"><h3>YouTube</h3></div>
+        <div class="tiny" id="c_ytNow" style="margin-top:10px">Not open</div>
+        <div class="bar" style="margin-top:12px"><button class="btn small" id="c_ytOpen">Open YouTube</button><button class="btn small secondary" id="c_ytStop">Stop</button></div>
       </div></section>
     </div>
   </main>
@@ -272,7 +239,7 @@
     <div><h2>Settings</h2><div class="muted" style="font-size:12px">Work Manager configuration <span id="where"></span></div></div>
     <button id="back" class="btn icon secondary" title="Back to the dashboard" aria-label="Close settings" style="width:40px;height:40px;padding:0;font-size:18px">×</button>
   </div>
-  <nav class="service-tabs settings-tabs"><button id="tabGeneral" class="service-tab active">General</button><button id="tabWorkManager" class="service-tab">Work Manager</button><button id="tabMusic" class="service-tab" data-companion>Music</button><button id="tabCompanion" class="service-tab" data-companion>Companion</button></nav>
+  <nav class="service-tabs settings-tabs"><button id="tabGeneral" class="service-tab active">General</button><button id="tabWorkManager" class="service-tab">Work Manager</button><button id="tabMusic" class="service-tab" data-companion>YouTube</button><button id="tabCompanion" class="service-tab" data-companion>Companion</button></nav>
 
   <section id="general">
     <div class="settings-grid">
@@ -284,7 +251,7 @@
       <section class="panel settings-card" data-companion>
         <h3>General preferences</h3>
         <div class="setting-row"><label for="defView">Default workspace view</label><select class="field" id="defView"><option value="focus">Focus view</option><option value="collage">Collage view</option></select></div>
-        <div class="setting-row" id="rowDefService" data-companion><label for="defService">Default service</label><select class="field" id="defService"><option value="work">Work Manager</option><option value="music">Music</option></select></div>
+        <div class="setting-row" id="rowDefService" data-companion><label for="defService">Default service</label><select class="field" id="defService"><option value="work">Work Manager</option><option value="music">YouTube</option></select></div>
         <p class="tiny">The window opens the way you last left it.</p>
       </section>
       <section class="panel settings-card" id="collagePrefs" data-companion>
@@ -414,7 +381,7 @@
   <section id="music" hidden>
     <div class="settings-grid">
       <section class="panel settings-card">
-        <h3>Music provider</h3>
+        <h3>YouTube</h3>
                 <div class="setting-row"><label for="ytKey">YouTube API key</label><input class="field" id="ytKey" type="password" autocomplete="off" placeholder="AIza…"></div>
         <p class="tiny">If search says the key was rejected ("forbidden"), the key almost always just needs <b>YouTube Data API v3</b> enabled for its project: in a browser, open <b>console.cloud.google.com/apis/library/youtube.googleapis.com</b>, pick the same project the key belongs to, and click Enable. It can take a minute to take effect.</p>
         <div class="bar" style="margin-top:10px"><button id="ytSave" class="primary">Save key</button><span id="ymsg" class="msg"></span></div>
@@ -423,7 +390,7 @@
       <section class="panel settings-card">
         <h3>Playback</h3>
         <div class="setting-row"><label for="sVol">Volume (shared with the player beside her)</label><input id="sVol" type="range" min="0" max="1" step="0.05" style="width:100%"></div>
-                <div class="bar" style="margin-top:10px"><button id="openMusic">Open the Music service</button></div>
+                <div class="bar" style="margin-top:10px"><button id="openMusic">Open the YouTube service</button></div>
       </section>
     </div>
   </section>
@@ -431,7 +398,7 @@
     <h2 class="gh" style="margin-top:4px">Her</h2>
     <div class="card">
       <div class="set"><div class="txt"><b>Show her</b><span>Turns the desktop pet and her alerts on or off. Applies at once.</span></div><button class="sw" id="swComp2" type="button" aria-label="Show the companion"></button></div>
-      <div class="set"><div class="txt"><b>Music</b><span>Shows the music player and song announcements on her.</span></div><button class="sw" id="swMusicEnabled" type="button" aria-label="Show music on the companion"></button></div>
+      <div class="set"><div class="txt"><b>YouTube</b><span>Shows the music player and song announcements on her.</span></div><button class="sw" id="swMusicEnabled" type="button" aria-label="Show music on the companion"></button></div>
       <div class="set"><div class="txt"><b>Card updates</b><span>Shows Work Manager card alerts (done, needs input, failed…) on her.</span></div><button class="sw" id="swCardsEnabled" type="button" aria-label="Show card updates on the companion"></button></div>
       <div class="set"><div class="txt"><b>App updates</b><span>Has her mention it when a newer Work Management version is available (Settings, General still checks and installs updates either way).</span></div><button class="sw" id="swUpdatesEnabled" type="button" aria-label="Show app updates on the companion"></button></div>
       <div class="set"><div class="txt"><b>Chat</b><span>Lets you type to her and get a reply from her chat brain below.</span></div><button class="sw" id="swChatEnabled" type="button" aria-label="Allow chat with the companion"></button></div>
@@ -476,7 +443,7 @@
       <button data-doc="cards">How cards get worked</button>
       <button data-doc="graph">Code graph</button>
       <button data-doc="pr">Pull requests</button>
-      <button data-doc="music" data-companion>Music</button>
+      <button data-doc="music" data-companion>YouTube</button>
       <button data-doc="companion" data-companion>Her chat brain</button>
       <button data-doc="release" data-dev>Release notes</button>
     </nav>
@@ -492,7 +459,7 @@
           <li>Optional: <a href="#" data-goto="pr">pull requests</a>.</li>
         </ol>
         <div class="doc-actions"><button data-settings="workManager" class="primary">Open Settings, Work Manager</button></div>
-        <p class="tiny">Settings has four tabs: <b>General</b> (theme, layout, updates, delete data), <b>Work Manager</b>, <b>Music</b> and <b>Companion</b> (her name, hotkey, size, movement and chat brain).</p>
+        <p class="tiny">Settings has four tabs: <b>General</b> (theme, layout, updates, delete data), <b>Work Manager</b>, <b>YouTube</b> and <b>Companion</b> (her name, hotkey, size, movement and chat brain).</p>
       </article>
 
       <article data-doc="azure" hidden>
@@ -614,24 +581,24 @@
       </article>
 
       <article data-doc="music" data-companion hidden>
-        <h3>Music</h3>
-        <p>Open the <b>Music</b> service in this window, or right-click the companion and choose <b>Music</b>. Search for songs, build a playlist and play, pause, skip. She stops roaming and dances to the beat.</p>
+        <h3>YouTube</h3>
+        <p>Open the <b>YouTube</b> service in this window, or right-click the companion and choose <b>YouTube</b>. Search for songs, build a playlist and play, pause, skip. She stops roaming and dances to the beat.</p>
         <h4>Get a free YouTube API key</h4>
         <ol>
           <li>In Google Cloud Console (<code>console.cloud.google.com</code>) create a project.</li>
           <li>Enable <b>YouTube Data API v3</b> for it.</li>
           <li><i>Credentials, Create credentials, API key</i>, and copy the key.</li>
-          <li>Open <b>Settings, Music</b>, paste it into <b>YouTube API key</b> and press <b>Save key</b>. (Or set the <code>WORKMGMT_YOUTUBE_KEY</code> environment variable.)</li>
+          <li>Open <b>Settings, YouTube</b>, paste it into <b>YouTube API key</b> and press <b>Save key</b>. (Or set the <code>WORKMGMT_YOUTUBE_KEY</code> environment variable.)</li>
         </ol>
         <p class="tiny">The free quota is about 100 searches a day. Searches are cached for 7 days, so repeats cost nothing. Only video ids, titles and channels are saved. Songs stream from YouTube while they play and nothing is downloaded. YouTube's own player is used, so its ads can appear.</p>
-        <p><b>Volume</b> is under <b>Settings, Music, Playback</b> and is shared with the player beside her.</p>
+        <p><b>Volume</b> is under <b>Settings, YouTube, Playback</b> and is shared with the player beside her.</p>
         <h4>If something goes wrong</h4>
         <dl>
-          <dt>Search says a key is needed</dt><dd>Add your YouTube API key in <b>Settings, Music</b> (or set <code>WORKMGMT_YOUTUBE_KEY</code>).</dd>
+          <dt>Search says a key is needed</dt><dd>Add your YouTube API key in <b>Settings, YouTube</b> (or set <code>WORKMGMT_YOUTUBE_KEY</code>).</dd>
           <dt>Searches stop working for the day</dt><dd>The free quota is about 100 searches a day. Searches you already made are saved and still work.</dd>
           <dt>A song won't play</dt><dd>Songs stream from YouTube; some videos block embedding. Try another result.</dd>
         </dl>
-        <div class="doc-actions"><button data-settings="music" class="primary">Open Settings, Music</button></div>
+        <div class="doc-actions"><button data-settings="music" class="primary">Open Settings, YouTube</button></div>
       </article>
 
       <article data-doc="companion" data-companion hidden>

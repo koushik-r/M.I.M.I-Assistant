@@ -240,7 +240,7 @@ impl Ctx {
         menu.append(&item("ball", "Throw a ball")?)?;
         menu.append(&item("cookie", "Give a cookie")?)?;
         menu.append(&item("dance", "Dance")?)?;
-        let music = Submenu::with_id(app, "music", "Music", true)?;
+        let music = Submenu::with_id(app, "music", "YouTube", true)?;
         music.append(&item("m_toggle", if playing { "Pause" } else { "Play" })?)?;
         music.append(&item("m_prev", "Previous")?)?;
         music.append(&item("m_next", "Next")?)?;
