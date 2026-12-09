@@ -498,10 +498,14 @@ pub fn repo_branches(path: &str) -> Vec<String> {
     c.args(["-C", path, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"]);
     let Ok(o) = hide(&mut c).output() else { return vec![] };
     let mut v: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().trim_start_matches("origin/").to_string())
-        .filter(|l| !l.is_empty() && l != "origin" && l != "HEAD").collect();
-    v.sort(); v.dedup(); v.truncate(500);
+        .filter(|l| plain_branch(l) && l != "origin" && l != "HEAD").collect();
+    v.sort_by_key(|b| b.to_lowercase()); v.dedup(); v.truncate(500);
     v
 }
+
+/// Only plain branch names (Master, Develop, testing, uat ...) are offered for the graph: nothing with a slash, dash, dot or
+/// other special character, which leaves out the per-card branches such as 273743/story or bug/7838.
+fn plain_branch(name: &str) -> bool { !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric()) }
 
 pub struct WmConfig {
     pub file: PathBuf,
@@ -817,6 +821,11 @@ mod tests {
         assert!(verify_read_only("", "P", "t").is_err());
     }
 
+    #[test]
+    fn graph_branch_list_keeps_plain_names_only() {
+        assert!(plain_branch("Master") && plain_branch("develop") && plain_branch("uat2"));
+        for bad in ["273743/story", "bug/7838", "story/1234-fix", "release-1.0", "feature_x", "origin/", ""] { assert!(!plain_branch(bad), "{bad}"); }
+    }
     #[test]
     fn controls_and_details() {
         let d = temp("ctl");

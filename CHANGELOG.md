@@ -14,6 +14,7 @@ attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md .
 - **Retry from scratch is gone** from the card details.
 - **Refresh shows every card**: it clears the table filters and redraws the full list; the 300-card cap is gone.
 - **Work item types and states are picked from the board**: Settings, Work Manager, Work items has a *Fetch from board* button (it also runs once when Settings opens). Work item types, States to show and States to work on each get a "Select … to add…" dropdown filled from Azure DevOps, and what you pick appears as removable chips. The states on offer follow the chosen types. If the board can't be reached, a name can still be typed and added with Enter.
+- **Code graph branch list shows plain branches only** (Master, Develop, testing and the like). Per-card branches such as `273743/story` or `bug/7838`, and any name with a slash, dash, dot or other special character, are no longer offered, so a graph update targets the real branch.
 - **Token use in the card details**: the Claude session section shows input, output and total tokens for that session, read from its transcript on this computer (no tokens used). Input includes cached tokens, which are listed separately.
 - **Release notes are visible to the Developer only** (Documentation page and the update notes in Settings).
 
