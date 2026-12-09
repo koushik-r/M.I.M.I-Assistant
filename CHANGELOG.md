@@ -13,6 +13,7 @@ attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md .
 - **Skip replaces Remove**: a skipped card is marked Skipped and sits at the bottom of the list. Cards are never deleted from the list, and cards removed in earlier versions show again as Skipped.
 - **Retry from scratch is gone** from the card details.
 - **Refresh shows every card**: it clears the table filters and redraws the full list; the 300-card cap is gone.
+- **Token use in the card details**: the Claude session section shows input, output and total tokens for that session, read from its transcript on this computer (no tokens used). Input includes cached tokens, which are listed separately.
 - **Release notes are visible to the Developer only** (Documentation page and the update notes in Settings).
 
 ## 1.1.0 (2026-12-09)

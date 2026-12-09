@@ -163,6 +163,47 @@ pub fn transcript(id: &str) -> Vec<Value> {
     v
 }
 
+type UsageCache = HashMap<String, (SystemTime, u64, Value)>;
+static USAGE: Mutex<Option<UsageCache>> = Mutex::new(None);
+
+/// Token use of a session, added up from the usage Claude wrote into its transcript. A reply written in several lines
+/// carries the same message id each time, so only the last line of each message counts. No tokens are used to read it.
+fn parse_usage(text: &str) -> Value {
+    let mut by_msg: HashMap<String, [u64; 4]> = HashMap::new();
+    let mut loose: [u64; 4] = [0; 4];
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["type"] != "assistant" { continue; }
+        let u = &v["message"]["usage"];
+        if !u.is_object() { continue; }
+        let n = |k: &str| u[k].as_u64().unwrap_or(0);
+        let row = [n("input_tokens"), n("cache_creation_input_tokens"), n("cache_read_input_tokens"), n("output_tokens")];
+        match v["message"]["id"].as_str().filter(|i| !i.is_empty()) {
+            Some(id) => { by_msg.insert(id.to_string(), row); }
+            None => { for i in 0..4 { loose[i] += row[i]; } }
+        }
+    }
+    let mut t = loose;
+    for r in by_msg.values() { for i in 0..4 { t[i] += r[i]; } }
+    let cached = t[1] + t[2];
+    let (input, output) = (t[0] + cached, t[3]);
+    serde_json::json!({"input": input, "output": output, "total": input + output, "cached": cached, "turns": by_msg.len() as u64 + (loose[3] > 0) as u64})
+}
+
+/// Input, output and total tokens a session has used (Null when its file cannot be found). Input counts everything sent to the model, cached parts included.
+pub fn usage(id: &str) -> Value {
+    let Some(path) = session_file(id) else { return Value::Null };
+    let Ok(meta) = std::fs::metadata(&path) else { return Value::Null };
+    let (mtime, len) = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
+    if let Some((t, l, v)) = USAGE.lock().unwrap().as_ref().and_then(|c| c.get(id)) {
+        if *t == mtime && *l == len { return v.clone(); }
+    }
+    if len > MAX_FILE * 3 { return Value::Null; }
+    let v = std::fs::read_to_string(&path).map(|t| parse_usage(&t)).unwrap_or(Value::Null);
+    USAGE.lock().unwrap().get_or_insert_with(HashMap::new).insert(id.to_string(), (mtime, len, v.clone()));
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +232,17 @@ mod tests {
         assert_eq!(who, ["start", "claude", "tool", "claude", "you"]);
         assert_eq!(v[2]["text"], "Read …/r/src/a.rs");
         assert_eq!(v[4]["text"], "Use the first.");
+    }
+    #[test]
+    fn adds_up_tokens_once_per_message() {
+        let t = [
+            r#"{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"output_tokens":5}}}"#,
+            r#"{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"output_tokens":40}}}"#,
+            r#"{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":110,"output_tokens":7}}}"#,
+            r#"{"type":"user","message":{"content":"x"}}"#,
+        ].join("\n");
+        let u = parse_usage(&t);
+        assert_eq!((u["input"].as_u64(), u["output"].as_u64(), u["total"].as_u64(), u["cached"].as_u64()), (Some(223), Some(47), Some(270), Some(210)));
     }
     #[test]
     fn rejects_odd_session_ids() {

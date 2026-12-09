@@ -369,6 +369,17 @@ function commentsSection(c) {
   return box;
 }
 
+const fmtNum = (n) => Number(n || 0).toLocaleString();
+function tokenStrip(c) {
+  const t = c.tokens;
+  const box = el('div', 'tokens');
+  if (!t) { box.append(el('div', 'tiny', 'Token use could not be read for this session.')); return box; }
+  for (const [label, v, tip] of [['Input tokens', t.input, 'Everything sent to the model, including the cached part'], ['Output tokens', t.output, 'What Claude wrote back'], ['Total tokens', t.total, 'Input plus output']]) {
+    const d = el('div', 'tok'); d.title = tip; d.append(el('div', 'eyebrow', label), el('strong', '', fmtNum(v))); box.append(d);
+  }
+  if (t.cached) box.append(el('div', 'tiny tok-note', `${fmtNum(t.cached)} of the input was cached · ${fmtNum(t.turns)} model turn${t.turns === 1 ? '' : 's'}`));
+  return box;
+}
 function sessionSection(c, s, keepScroll) {
   const se = msec('Claude session');
   se.classList.add('session');
@@ -380,6 +391,7 @@ function sessionSection(c, s, keepScroll) {
     return se;
   }
   if (typeof c.closes_in_s === 'number') { const t = el('div', 'tiny', '', 'The session closes when nobody answers in time (Settings, Work Manager)'); t.dataset.closesAt = String(Date.now() + c.closes_in_s * 1000); se.append(t); }
+  se.append(tokenStrip(c));
   const lv = liveView(c); se.append(lv);
   const pane = lv.querySelector('.live');
   if (keepScroll && !keepScroll.end) pane.scrollTop = keepScroll.top; else setTimeout(() => { pane.scrollTop = pane.scrollHeight; }, 0);

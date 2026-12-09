@@ -325,3 +325,7 @@ body.gated #settingsLayer,body.gated #docsLayer{display:none!important}
 .permission-box.readonly{opacity:.85}
 .tagrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 body.modal-open{overflow:hidden}
+.tokens{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tok{background:var(--field);border:1px solid var(--border);border-radius:9px;padding:8px 10px}
+.tok strong{display:block;font-size:17px;margin-top:2px;font-variant-numeric:tabular-nums}
+.tok-note{grid-column:1/-1}

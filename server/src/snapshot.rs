@@ -75,6 +75,7 @@ fn build(cfg: &Config) -> anyhow::Result<Value> {
             "workable": r.ado_state.is_empty() || cfg.work_states.contains(&r.ado_state),
             "session": session_state(cfg, r),
             "closes_in_s": closes_in(cfg, r),
+            "tokens": match r.session_id.as_deref() { Some(id) if r.state != "Queued" => crate::activity::usage(id), _ => Value::Null },
             "live": match r.session_id.as_deref() { Some(id) if r.state != "Queued" => crate::activity::transcript(id), _ => vec![] },
             "waiting_for": label, "action": action.replace("<n>", &r.number.to_string()),
         })
