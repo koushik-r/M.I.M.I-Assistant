@@ -240,6 +240,8 @@ impl Wm {
         d.insert("graph".into(), q["graph"].clone());
         d.insert("idleMinutes".into(), q["idle_timeout_minutes"].as_i64().map_or(Value::Null, |n| json!(n)));
         d.insert("workStates".into(), q.get("work_states").cloned().unwrap_or(json!([])));
+        d.insert("priorityTypes".into(), q.get("priority_types").cloned().unwrap_or(json!([])));
+        d.insert("priorityStates".into(), q.get("priority_states").cloned().unwrap_or(json!([])));
         d.insert("fetchStates".into(), q.get("fetch_states").cloned().unwrap_or(json!([])));
         d.insert("onBlock".into(), json!(q["on_block"].as_str().unwrap_or("")));
         d.insert("pollPending".into(), json!(self.dir().join("poll_now").exists()));
@@ -515,7 +517,7 @@ pub struct WmConfig {
 fn defaults() -> Value {
     json!({ "orgUrl": "", "project": "", "auth": "pat", "environmentField": "Custom.AffectedEnvironment",
         "workItemTypes": ["User Story", "Story", "Defect", "Bug", "Issue"], "states": ["New", "Dev Queue", "Dev Doing", "Dev Testing"],
-        "workStates": ["New", "Dev Queue"], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "summaryName": "summary.txt", "summaryDir": "" })
+        "workStates": ["New", "Dev Queue"], "priorityTypes": [], "priorityStates": [], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "summaryName": "summary.txt", "summaryDir": "" })
 }
 
 fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -527,6 +529,11 @@ fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
     if items.is_empty() { return Err(format!("{what}: enter at least one value")); }
     if items.len() > 30 || items.iter().any(|x| x.chars().count() > 60 || x.chars().any(|c| c.is_control())) { return Err(format!("{what}: invalid list")); }
     Ok(items)
+}
+/// Like `list`, but an empty list is fine (nothing is prioritised).
+fn opt_list(v: &Value, what: &str) -> Result<Vec<String>, String> {
+    let empty = match v { Value::Null => true, Value::String(s) => s.trim().is_empty(), Value::Array(a) => a.is_empty(), _ => false };
+    if empty { Ok(vec![]) } else { list(v, what) }
 }
 fn int_in(v: &Value, what: &str, lo: i64, hi: i64) -> Result<i64, String> {
     let n = v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
@@ -561,6 +568,7 @@ pub fn validate(v: &Value) -> Result<Value, String> {
     let on_block = match v["onBlock"].as_str() { Some(b @ ("continue" | "halt")) => b, _ => return Err("When a card needs you must be continue or halt".into()) };
     Ok(json!({ "orgUrl": org, "project": project, "auth": auth, "environmentField": env,
         "workItemTypes": list(&v["workItemTypes"], "Work item types")?, "states": list(&v["states"], "Fetched states")?, "workStates": list(&v["workStates"], "Worked-on states")?,
+        "priorityTypes": opt_list(&v["priorityTypes"], "Priority work item types")?, "priorityStates": opt_list(&v["priorityStates"], "Priority states")?,
         "reposDir": folder(&v["reposDir"], "Repos folder")?, "dataDir": folder(&v["dataDir"], "Data folder")?, "onBlock": on_block,
         "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "summaryName": summary_name(&v["summaryName"])?, "summaryDir": folder(&v["summaryDir"], "Summary folder")? }))
 }
@@ -569,7 +577,8 @@ fn to_file(c: &Value) -> Value {
     let data = c["dataDir"].as_str().filter(|d| !d.is_empty()).map(str::to_string).unwrap_or_else(|| default_data_dir().to_string_lossy().into_owned());
     json!({
         "azure_devops": { "org_url": c["orgUrl"], "project": c["project"], "auth": c["auth"], "pat_env_var": pat_var(), "environment_field": c["environmentField"],
-            "wiql": { "work_item_types": c["workItemTypes"], "states": c["states"], "work_states": c["workStates"] } },
+            "wiql": { "work_item_types": c["workItemTypes"], "states": c["states"], "work_states": c["workStates"],
+                "priority_types": c["priorityTypes"], "priority_states": c["priorityStates"] } },
         "paths": { "data_dir": data, "claude_project_dir": c["reposDir"], "summary_name": c["summaryName"], "summary_dir": c["summaryDir"] },
         "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"] },
     })
@@ -583,6 +592,7 @@ fn from_file(j: &Value) -> Value {
         "orgUrl": pick(&a["org_url"], "orgUrl"), "project": pick(&a["project"], "project"), "auth": if a["auth"] == "az" { "az" } else { "pat" },
         "environmentField": pick(&a["environment_field"], "environmentField"), "workItemTypes": pick(&w["work_item_types"], "workItemTypes"),
         "states": pick(&w["states"], "states"), "workStates": pick(&w["work_states"], "workStates"),
+        "priorityTypes": pick(&w["priority_types"], "priorityTypes"), "priorityStates": pick(&w["priority_states"], "priorityStates"),
         "reposDir": if p["claude_project_dir"].is_null() { json!("") } else { p["claude_project_dir"].clone() },
         "dataDir": if p["data_dir"].is_null() { json!("") } else { p["data_dir"].clone() },
         "onBlock": if q["on_block"] == "halt" { "halt" } else { "continue" },

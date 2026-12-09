@@ -367,6 +367,9 @@
       <div class="set" style="align-items:flex-start"><div class="txt"><b>Work item types</b><span>The types of card to fetch.</span></div><div class="picker" id="d_workItemTypes_pick"></div></div>
       <div class="set" style="align-items:flex-start"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><div class="picker" id="d_states_pick"></div></div>
       <div class="set" style="align-items:flex-start"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><div class="picker" id="d_workStates_pick"></div></div>
+      <div class="set" style="align-items:flex-start"><div class="txt"><b>Priority work item types</b><span>Optional. Cards of these types are worked first, in the order of the chips (first = highest). Leave empty to keep the usual order.</span></div><div class="picker" id="d_priorityTypes_pick"></div></div>
+      <div class="set" style="align-items:flex-start"><div class="txt"><b>Priority states</b><span>Optional. Among cards of the same type, these states are worked first, in the order of the chips. Example: type Story and state Dev Doing works the story that is in Dev Doing before a Bug that is New.</span></div><div class="picker" id="d_priorityStates_pick"></div></div>
+      <input id="d_priorityTypes" type="hidden"><input id="d_priorityStates" type="hidden">
       <input id="d_workItemTypes" type="hidden"><input id="d_states" type="hidden"><input id="d_workStates" type="hidden">
       <input id="d_environmentField" type="text" hidden>
       <div class="set"><div class="txt"><b>When a card needs you</b><span>Wait for you and carry on with the others, or stop the whole queue.</span></div>
@@ -506,6 +509,7 @@
         <ul>
           <li><b>Work item types</b>: the types to fetch. Press <b>Fetch from board</b>, then pick them from the list.</li>
           <li><b>States to show</b>: cards in these states are fetched and shown. <b>States to work on</b>: only cards in these states are worked on.</li>
+          <li><b>Priority work item types</b> and <b>Priority states</b> (optional): decide which card is worked next. Types are compared first, then states, each in the order of the chips; anything else keeps the usual order. Example: priority type <b>Story</b> and priority state <b>Dev Doing</b> works the Story in Dev Doing before a Bug that is New.</li>
           <li><b>Environment field</b>: the work item field that says which environment a card is for (default <code>Custom.AffectedEnvironment</code>). It decides the base branch, see <a href="#" data-goto="cards">How cards get worked</a>.</li>
           <li><b>When a card needs you</b>: wait for you and carry on with the others, or stop the queue.</li>
           <li><b>Card timeout</b>: minutes before a running card is given up on.</li>

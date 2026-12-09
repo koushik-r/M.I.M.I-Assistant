@@ -173,14 +173,17 @@ function matches(c) {
 function select(number) { selected = number; if (cur) { renderTable(cur, true); renderDetail(cur, true); renderCompact(cur, true); } }   // highlight only
 
 function renderTable(s, force) {
-  const sig = JSON.stringify([s.cards, s.mode, s.running, s.working, filters, selected, s.adoUrl, s.fetchStates]);
+  const sig = JSON.stringify([s.cards, s.mode, s.running, s.working, filters, selected, s.adoUrl, s.fetchStates, s.priorityTypes, s.priorityStates]);
   if (!force && sig === lastSig) return;     // nothing changed: keep the DOM (and its animations) as it is
   lastSig = sig;
   syncFilterOptions(s);
   const rows = s.cards.filter(matches);
   const rank = (c) => (c.state === 'Skipped' ? 5 : c.state === 'Running' ? 0 : blocked(c) && c.workable !== false ? 1
     : c.state === 'Queued' && c.workable !== false && !linkTag(c) ? 2 : c.state === 'Queued' ? 3 : 4);   // skipped cards always sit at the bottom
-  rows.sort((x, y) => rank(x) - rank(y));
+  const pt = (s.priorityTypes || []).map((x) => x.toLowerCase()), ps = (s.priorityStates || []).map((x) => x.toLowerCase());
+  const pidx = (list, v) => { const i = list.indexOf(String(v || '').toLowerCase()); return i < 0 ? list.length : i; };
+  const prio = (c) => (pt.length || ps.length) && c.state === 'Queued' ? pidx(pt, c.type) * 1000 + pidx(ps, c.ado_state) : 0;   // same order the Work Manager picks the next card in
+  rows.sort((x, y) => rank(x) - rank(y) || prio(x) - prio(y));
   if (!rows.some((c) => c.number === selected)) selected = rows.length ? rows[0].number : null;
   $('empty').hidden = rows.length > 0;
   $('matchChip').textContent = `${rows.length} matching`;

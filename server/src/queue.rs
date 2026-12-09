@@ -60,6 +60,11 @@ fn rank(ty: &str) -> u8 {
     match ty { "Story" => 1, "Bug" => 2, "Defect" => 3, "Issue" => 4, _ => 99 }
 }
 
+/// Position of a value in a priority list; values that are not listed (or an empty list) sort after the listed ones.
+fn priority_index(list: &[String], value: &str) -> usize {
+    list.iter().position(|p| p.eq_ignore_ascii_case(value)).unwrap_or(list.len())
+}
+
 fn sorted(cards: &[CardRow]) -> Vec<CardRow> {
     let mut v = cards.to_vec();
     v.sort_by(|a, b| (rank(&a.ty), &a.assigned_at, a.id).cmp(&(rank(&b.ty), &b.assigned_at, b.id)));
@@ -219,12 +224,16 @@ impl Queue {
         Ok(sorted(&self.data()?.cards))
     }
 
-    pub fn next_queued(&self, approved_only: bool, work_states: &[String]) -> Result<Option<CardRow>> {
-        Ok(sorted(&self.data()?.cards).into_iter().find(|c| {
+    /// The next card to work on. Priority types come first (in the order listed), then priority states (in the order listed);
+    /// cards that tie keep the usual order (type, then when it was assigned). With no priorities set nothing changes.
+    pub fn next_queued(&self, approved_only: bool, work_states: &[String], prio_types: &[String], prio_states: &[String]) -> Result<Option<CardRow>> {
+        let mut ready: Vec<CardRow> = sorted(&self.data()?.cards).into_iter().filter(|c| {
             c.state == "Queued"
                 && (!approved_only || c.approved)
                 && (work_states.is_empty() || c.ado_state.is_empty() || work_states.contains(&c.ado_state))
-        }))
+        }).collect();
+        ready.sort_by_key(|c| (priority_index(prio_types, &c.ty), priority_index(prio_states, &c.ado_state)));   // stable: ties keep the order above
+        Ok(ready.into_iter().next())
     }
 
     pub fn approve(&self, number: i64, on: bool, work_states: &[String]) -> Result<()> {
@@ -347,5 +356,38 @@ impl Queue {
             d.cards[i].approved = true;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sources::Card;
+
+    fn card(number: i64, ty: &str, ado_state: &str, assigned: &str) -> Card {
+        Card { number, revision: 1, ty: ty.into(), title: format!("c{number}"), description: String::new(), acceptance: String::new(), environment: None,
+               assigned_at: assigned.into(), links: String::new(), ado_state: ado_state.into(), info: String::new() }
+    }
+
+    #[test]
+    fn priority_types_then_states_decide_which_card_is_next() {
+        let dir = std::env::temp_dir().join(format!("wm-prio-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let q = Queue::open(&dir.join("summary.txt")).unwrap();
+        // a New bug (assigned first) and a story that is already in Dev Doing
+        q.ingest(&card(1, "Bug", "New", "2026-01-01T00:00:00Z")).unwrap();
+        q.ingest(&card(2, "Story", "Dev Doing", "2026-01-02T00:00:00Z")).unwrap();
+        q.ingest(&card(3, "Story", "New", "2026-01-03T00:00:00Z")).unwrap();
+        let none: Vec<String> = vec![];
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // no priorities: today's order (Story before Bug, then assigned date)
+        assert_eq!(q.next_queued(false, &none, &none, &none).unwrap().unwrap().number, 2);
+        // priority type Bug: the bug goes first
+        assert_eq!(q.next_queued(false, &none, &s(&["Bug"]), &none).unwrap().unwrap().number, 1);
+        // priority type Story + priority state Dev Doing: the Dev Doing story goes first, not the New one or the bug
+        assert_eq!(q.next_queued(false, &none, &s(&["Story"]), &s(&["Dev Doing"])).unwrap().unwrap().number, 2);
+        // priority state alone: Dev Doing first
+        assert_eq!(q.next_queued(false, &none, &none, &s(&["dev doing"])).unwrap().unwrap().number, 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -90,6 +90,8 @@ fn build(cfg: &Config) -> anyhow::Result<Value> {
         "graph": crate::graph::describe(cfg, all.iter().any(|r| r.state == "Running")),
         "idle_timeout_minutes": crate::scheduler::get_idle_minutes(cfg),
         "work_states": cfg.work_states,
+        "priority_types": cfg.priority_types,
+        "priority_states": cfg.priority_states,
         "fetch_states": cfg.states,
         "on_block": cfg.on_block,
         "services": svc,

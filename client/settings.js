@@ -173,9 +173,9 @@ $('pollSave').onclick = async () => {
 };
 
 /* ---------- Work Manager settings: Azure DevOps sign-in, folders, work items ---------- */
-const DF = { orgUrl: 'd_orgUrl', project: 'd_project', reposDir: 'd_reposDir', dataDir: 'd_dataDir', workItemTypes: 'd_workItemTypes', states: 'd_states',
+const DF = { orgUrl: 'd_orgUrl', project: 'd_project', reposDir: 'd_reposDir', dataDir: 'd_dataDir', workItemTypes: 'd_workItemTypes', states: 'd_states', priorityTypes: 'd_priorityTypes', priorityStates: 'd_priorityStates',
   workStates: 'd_workStates', environmentField: 'd_environmentField', onBlock: 'd_onBlock', cardTimeout: 'd_cardTimeout', summaryName: 'd_summaryName', summaryDir: 'd_summaryDir' };
-const LISTS = ['workItemTypes', 'states', 'workStates'];
+const LISTS = ['workItemTypes', 'states', 'workStates', 'priorityTypes', 'priorityStates'];
 let wmDirty = false, dAuth = 'pat', dPr = false;
 const dmsg = (text, cls = 'ok') => { $('dMsg').className = 'msg ' + cls; $('dMsg').textContent = text; };
 function fillWm() {
@@ -271,7 +271,7 @@ $('azCheck').onclick = async () => {
 /* ---------- Work item types and states: fetched from the board, picked from a list, shown as chips ---------- */
 function csv(v) { return v.split(',').map((s) => s.trim()).filter(Boolean); }
 const board = { types: [], states: [], auto: false, busy: false };
-const PICKERS = [['d_workItemTypes', 'types', 'work item type'], ['d_states', 'states', 'state'], ['d_workStates', 'states', 'state']];
+const PICKERS = [['d_workItemTypes', 'types', 'work item type'], ['d_states', 'states', 'state'], ['d_workStates', 'states', 'state'], ['d_priorityTypes', 'types', 'work item type'], ['d_priorityStates', 'states', 'state']];
 function setPick(id, list) {
   $(id).value = list.join(', '); wmDirty = true; drawPickers();
   if (id === 'd_workItemTypes') { clearTimeout(setPick.t); setPick.t = setTimeout(() => fetchBoard(true), 500); }   // the states on offer follow the chosen types

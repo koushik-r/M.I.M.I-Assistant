@@ -44,6 +44,8 @@ pub struct Config {
     pub work_item_types: Vec<String>,
     pub states: Vec<String>,
     pub work_states: Vec<String>,
+    pub priority_types: Vec<String>,    // work item types worked first, in this order (empty = the usual order)
+    pub priority_states: Vec<String>,   // then Azure DevOps states worked first, in this order
     pub default_environment_by_type: BTreeMap<String, String>,
     pub data_dir: PathBuf,
     pub claude_project_dir: String,
@@ -332,6 +334,8 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         work_item_types: glist(&raw, &["azure_devops", "wiql", "work_item_types"], &["Story", "Defect", "Bug", "Issue"]),
         states: glist(&raw, &["azure_devops", "wiql", "states"], &["New"]),
         work_states: glist(&raw, &["azure_devops", "wiql", "work_states"], &["New", "Dev Queue"]),
+        priority_types: glist(&raw, &["azure_devops", "wiql", "priority_types"], &[]),
+        priority_states: glist(&raw, &["azure_devops", "wiql", "priority_states"], &[]),
         default_environment_by_type: env_defaults,
         claude_project_dir: gs(&raw, &["paths", "claude_project_dir"], ""),
         summary_file: pick_summary_file(&raw, &data_dir, &gs(&raw, &["azure_devops", "project"], "")),

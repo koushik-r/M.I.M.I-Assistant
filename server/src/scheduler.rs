@@ -264,7 +264,7 @@ pub fn drain(cfg: &Config, queue: &Queue, writer: &mut SummaryWriter, check: &dy
         }
         consume_approvals(cfg, queue);
         if crate::graph::is_busy() { break; }   // the graph is updating; cards start again when it is done
-        let Some(row) = queue.next_queued(get_mode(cfg) == "manual", &cfg.work_states)? else { break };
+        let Some(row) = queue.next_queued(get_mode(cfg) == "manual", &cfg.work_states, &cfg.priority_types, &cfg.priority_states)? else { break };
         match check(row.number) {
             Some(Err(e)) => {
                 warn!("could not confirm card {} in Azure DevOps ({e}); not starting it", row.number);
