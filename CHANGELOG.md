@@ -4,6 +4,26 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
+## 1.1.0 (2026-12-09)
+
+### Security and sign-in
+- **Self-lock**: the app now detects a debugger attached, bundled-binary tampering, known analysis tools running, or five wrong sign-ins in a row, and locks this computer until a per-machine unlock key is entered. A hidden Developer mode can generate that key locally. Off by default until configured.
+- **Admin role**: alongside Developer (full access) and the one user account, a new Admin role can unlock a locked computer and delete app data, and gets Music and the Companion like Developer.
+- **Sign-in now lasts the rest of the calendar day** across app restarts on the same machine, instead of asking at every launch; a new day always asks again.
+
+### Companion (Mimi)
+- Music, card updates, app-update mentions and chat are now four independent switches in Settings, Companion. Card updates and app updates are on by default; music and chat start off.
+- The companion overlay no longer reopens on its own with yesterday's on/off state after a restart.
+- Fixed a rare race that could open two Work Manager windows at once.
+
+### Work Manager
+- States to show and states to work on can be fetched straight from the Azure DevOps board and picked with checkboxes, instead of typed in by hand with a delimiter.
+- Removed the separate Environment field row from Settings (still saved automatically).
+
+### Other
+- Clearer YouTube API errors: shows Google's own rejection reason and flags Application-restriction settings that block a desktop app.
+- Added a proprietary LICENSE; this software may not be used, copied or distributed without written permission.
+
 ## 1.0.0 (2026-12-08)
 
 First release of **Work Management**.
