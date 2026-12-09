@@ -1,4 +1,5 @@
 mod activity;
+mod attachments;
 mod azauth;
 mod claude;
 mod companion;

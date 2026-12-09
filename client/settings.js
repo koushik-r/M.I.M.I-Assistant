@@ -176,20 +176,21 @@ $('pollSave').onclick = async () => {
 const DF = { orgUrl: 'd_orgUrl', project: 'd_project', reposDir: 'd_reposDir', dataDir: 'd_dataDir', workItemTypes: 'd_workItemTypes', states: 'd_states', priorityTypes: 'd_priorityTypes', priorityStates: 'd_priorityStates',
   workStates: 'd_workStates', environmentField: 'd_environmentField', onBlock: 'd_onBlock', cardTimeout: 'd_cardTimeout', summaryName: 'd_summaryName', summaryDir: 'd_summaryDir' };
 const LISTS = ['workItemTypes', 'states', 'workStates', 'priorityTypes', 'priorityStates'];
-let wmDirty = false, dAuth = 'pat', dPr = false;
+let wmDirty = false, dAuth = 'pat', dPr = false, dAttach = false;
 const dmsg = (text, cls = 'ok') => { $('dMsg').className = 'msg ' + cls; $('dMsg').textContent = text; };
 function fillWm() {
   const v = data.wmConfig.values;
   for (const [k, id] of Object.entries(DF)) $(id).value = LISTS.includes(k) ? (v[k] || []).join(', ') : (v[k] ?? '');
-  dAuth = v.auth; dPr = !!v.openPr; renderPr();
+  dAuth = v.auth; dPr = !!v.openPr; dAttach = !!v.attachToContext; renderPr();
   drawPickers();
   if (!board.auto && v.orgUrl && v.project) { board.auto = true; fetchBoard(false, true); }   // once per window, so the lists are ready without a click
   $('d_summaryPreset').value = SUMMARY_PRESETS.some((p) => p[0] === $('d_summaryName').value) ? $('d_summaryName').value : '';
 }
-const wmValues = () => ({ auth: dAuth, openPr: dPr, pollMinutes: data.wmConfig.values.pollMinutes, ...Object.fromEntries(Object.entries(DF).map(([k, id]) => [k, $(id).value])) });
+const wmValues = () => ({ auth: dAuth, openPr: dPr, attachToContext: dAttach, pollMinutes: data.wmConfig.values.pollMinutes, ...Object.fromEntries(Object.entries(DF).map(([k, id]) => [k, $(id).value])) });
 for (const id of Object.values(DF)) { $(id).addEventListener('input', () => { wmDirty = true; }); $(id).addEventListener('change', () => { wmDirty = true; }); }
-function renderPr() { $('d_openPr').className = 'sw' + (dPr ? ' on' : ''); }
+function renderPr() { $('d_openPr').className = 'sw' + (dPr ? ' on' : ''); $('d_attach').className = 'sw' + (dAttach ? ' on' : ''); }
 $('d_openPr').onclick = () => { dPr = !dPr; wmDirty = true; renderPr(); };
+$('d_attach').onclick = () => { dAttach = !dAttach; wmDirty = true; renderPr(); };
 function authRows() {
   for (const b of $('d_auth').querySelectorAll('button')) b.className = b.dataset.v === dAuth ? 'sel' : '';
   $('patRow').hidden = dAuth !== 'pat'; $('azRow').hidden = dAuth !== 'az';

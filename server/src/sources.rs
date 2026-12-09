@@ -145,7 +145,7 @@ pub fn build_info(f: &Value, relations: Option<&Value>, comments: &[Value]) -> S
                 if let Some(sha) = t.rsplit('/').next() { commits.push(json!(sha.chars().take(8).collect::<String>())); }
             }
         } else if rel == "AttachedFile" {
-            attachments.push(json!({ "name": attr("name"), "size": attr("resourceSize").parse::<i64>().unwrap_or(0) }));
+            attachments.push(json!({ "name": attr("name"), "size": attr("resourceSize").parse::<i64>().unwrap_or(0), "url": crate::util::head_chars(&url, 300) }));
         } else if rel == "Hyperlink" {
             hyperlinks.push(json!({ "url": crate::util::head_chars(&url, 300), "comment": crate::util::head_chars(&attr("comment"), 200) }));
         } else if rel.contains("LinkTypes") {

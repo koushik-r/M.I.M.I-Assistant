@@ -517,7 +517,7 @@ pub struct WmConfig {
 fn defaults() -> Value {
     json!({ "orgUrl": "", "project": "", "auth": "pat", "environmentField": "Custom.AffectedEnvironment",
         "workItemTypes": ["User Story", "Story", "Defect", "Bug", "Issue"], "states": ["New", "Dev Queue", "Dev Doing", "Dev Testing"],
-        "workStates": ["New", "Dev Queue"], "priorityTypes": [], "priorityStates": [], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "summaryName": "summary.txt", "summaryDir": "" })
+        "workStates": ["New", "Dev Queue"], "priorityTypes": [], "priorityStates": [], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "attachToContext": false, "summaryName": "summary.txt", "summaryDir": "" })
 }
 
 fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -570,7 +570,7 @@ pub fn validate(v: &Value) -> Result<Value, String> {
         "workItemTypes": list(&v["workItemTypes"], "Work item types")?, "states": list(&v["states"], "Fetched states")?, "workStates": list(&v["workStates"], "Worked-on states")?,
         "priorityTypes": opt_list(&v["priorityTypes"], "Priority work item types")?, "priorityStates": opt_list(&v["priorityStates"], "Priority states")?,
         "reposDir": folder(&v["reposDir"], "Repos folder")?, "dataDir": folder(&v["dataDir"], "Data folder")?, "onBlock": on_block,
-        "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "summaryName": summary_name(&v["summaryName"])?, "summaryDir": folder(&v["summaryDir"], "Summary folder")? }))
+        "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "attachToContext": v["attachToContext"] == true, "summaryName": summary_name(&v["summaryName"])?, "summaryDir": folder(&v["summaryDir"], "Summary folder")? }))
 }
 
 fn to_file(c: &Value) -> Value {
@@ -580,7 +580,7 @@ fn to_file(c: &Value) -> Value {
             "wiql": { "work_item_types": c["workItemTypes"], "states": c["states"], "work_states": c["workStates"],
                 "priority_types": c["priorityTypes"], "priority_states": c["priorityStates"] } },
         "paths": { "data_dir": data, "claude_project_dir": c["reposDir"], "summary_name": c["summaryName"], "summary_dir": c["summaryDir"] },
-        "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"] },
+        "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"], "attach_context": c["attachToContext"] },
     })
 }
 
@@ -598,6 +598,7 @@ fn from_file(j: &Value) -> Value {
         "onBlock": if q["on_block"] == "halt" { "halt" } else { "continue" },
         "pollMinutes": pick(&q["poll_interval_minutes"], "pollMinutes"), "cardTimeout": pick(&q["card_timeout_minutes"], "cardTimeout"),
         "openPr": q["open_pr"] == true,
+        "attachToContext": q["attach_context"] == true,
         "summaryDir": match p["summary_dir"].as_str() { Some(s) => json!(s), _ => json!("") },
         "summaryName": match p["summary_name"].as_str() { Some(s) if !s.is_empty() => json!(s), _ => json!("summary.txt") },
     })
@@ -786,6 +787,16 @@ impl Wm {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn attachments_switch_is_saved_and_read_back() {
+        let mut v = from_file(&json!({}));
+        assert_eq!(v["attachToContext"], false);
+        v["attachToContext"] = json!(true);
+        let ok = validate(&v).unwrap();
+        assert_eq!(ok["attachToContext"], true);
+        assert_eq!(to_file(&ok)["queue"]["attach_context"], true);
+        assert_eq!(from_file(&to_file(&ok))["attachToContext"], true);
+    }
     use super::*;
 
     #[cfg(windows)]

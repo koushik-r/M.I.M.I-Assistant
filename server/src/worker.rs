@@ -1,3 +1,4 @@
+use crate::attachments;
 use crate::claude::{build_prompt, build_resume_prompt, parse_reply, run_claude, session_name};
 use crate::config::Config;
 use crate::guard::{plan_card, Plan};
@@ -71,8 +72,13 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
     let (session_id, prompt) = if resuming {
         (session.unwrap(), build_resume_prompt(plan, &card.answer))
     } else {
-        (uuid::Uuid::new_v4().to_string(), build_prompt(cfg, plan, card))
+        let got = if cfg.attach_context { Some(attachments::fetch_for_card(cfg, card)) } else { None };
+        if let Some(g) = &got {
+            if !g.files.is_empty() || !g.skipped.is_empty() { crate::info!("card {}: {} attachment(s) given to Claude, {} not included", card.number, g.files.len(), g.skipped.len()); }
+        }
+        (uuid::Uuid::new_v4().to_string(), build_prompt(cfg, plan, card, got.as_ref()))
     };
+    let add_dirs: Vec<PathBuf> = { let d = attachments::dir_for(cfg, card.number); if cfg.attach_context && d.is_dir() { vec![d] } else { vec![] } };
     queue.set_state(card.id, "Running", Upd {
         session_id: Some(&session_id),
         answer: if resuming { Some("") } else { None },
@@ -82,7 +88,7 @@ fn execute(cfg: &Config, queue: &Queue, card: &CardRow, plan: &Plan) -> Result<O
     refresh(cfg);
     let stop_file: PathBuf = cfg.data_dir.join("actions").join(format!("{}.stop", card.number));
     let name = session_name(card);
-    let res = match run_claude(cfg, &prompt, &session_id, Some(&name), &stop_file, resuming) {
+    let res = match run_claude(cfg, &prompt, &session_id, Some(&name), &stop_file, resuming, &add_dirs) {
         Ok(r) => r,
         Err(e) => return Ok(Outcome { session_id: Some(session_id), ..Outcome::new("Failed", e.to_string()) }),
     };
@@ -176,6 +182,7 @@ fn finish(cfg: &Config, queue: &Queue, card: &CardRow, plan: Option<&Plan>, out:
     if out.ack {
         queue.ack_blocker(card.id)?;
     }
+    if out.state == "Done" { attachments::cleanup(cfg, card.number); }   // the downloaded files are not kept once the card is finished
     let mut raised = card.environment.clone().filter(|e| !e.is_empty()).unwrap_or_else(|| "not set".into());
     let mut worked_uat = false;
     let computed;

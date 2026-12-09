@@ -58,6 +58,7 @@ pub struct Config {
     pub start_state: String,
     pub companion_port: i64,
     pub queue_mode: String,
+    pub attach_context: bool, // download the card's attachments and give them to Claude as files (off by default)
     pub open_pr: bool, // open an Azure Repos pull request after a card is pushed (off by default)
 }
 
@@ -347,6 +348,7 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         start_state: gs(&raw, &["companion", "start_state"], "last"),
         companion_port: gint(&raw, &["companion", "port"], 47800)?,
         queue_mode: gs(&raw, &["queue", "mode"], "manual").to_lowercase(),
+        attach_context: get(&raw, &["queue", "attach_context"]).and_then(|v| v.as_bool()).unwrap_or(false),
         open_pr: get(&raw, &["queue", "open_pr"]).and_then(|v| v.as_bool()).unwrap_or(false),
         data_dir,
     };
