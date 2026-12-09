@@ -289,18 +289,13 @@ function drawPickers() {
       chip.append(x); chips.append(chip);
     }
     root.append(chips);
-    if (board[src].length) {
-      const sel = el('select', 'field');
-      sel.append(Object.assign(el('option'), { value: '', textContent: opts.length ? `Select a ${noun} to add…` : `Every ${noun} is added` }));
-      for (const o of opts) sel.append(Object.assign(el('option'), { value: o, textContent: o }));
-      sel.disabled = !opts.length;
-      sel.onchange = () => { if (sel.value) setPick(id, [...chosen, sel.value]); };
-      root.append(sel);
-    } else {                                           // nothing fetched yet (or the board could not be reached): a name can still be typed
-      const inp = Object.assign(el('input', 'wide'), { type: 'text', placeholder: `Press Fetch from board, or type a ${noun} and press Enter` });
-      inp.onkeydown = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const v = inp.value.trim(); if (v && !chosen.includes(v)) setPick(id, [...chosen, v]); };
-      root.append(inp);
-    }
+    const sel = el('select', 'field');
+    const have = board[src].length > 0;
+    sel.append(Object.assign(el('option'), { value: '', textContent: !have ? `Fetch from board to choose a ${noun}` : opts.length ? `Select a ${noun} to add…` : `Every ${noun} is added` }));
+    for (const o of opts) sel.append(Object.assign(el('option'), { value: o, textContent: o }));
+    sel.disabled = !opts.length;                       // nothing to pick until the board has been fetched; names are never typed by hand
+    sel.onchange = () => { if (sel.value) setPick(id, [...chosen, sel.value]); };
+    root.append(sel);
   }
 }
 async function fetchBoard(statesOnly, quiet) {
