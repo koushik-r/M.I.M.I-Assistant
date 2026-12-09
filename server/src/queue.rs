@@ -224,15 +224,18 @@ impl Queue {
         Ok(sorted(&self.data()?.cards))
     }
 
-    /// The next card to work on. Priority types come first (in the order listed), then priority states (in the order listed);
-    /// cards that tie keep the usual order (type, then when it was assigned). With no priorities set nothing changes.
+    /// The next card to work on. In Auto mode priority types come first (in the order listed), then priority states (in the order listed);
+    /// cards that tie keep the usual order (type, then when it was assigned). In Manual mode (`approved_only`) the person chooses which cards
+    /// to start, so the priorities are not used. With no priorities set nothing changes.
     pub fn next_queued(&self, approved_only: bool, work_states: &[String], prio_types: &[String], prio_states: &[String]) -> Result<Option<CardRow>> {
         let mut ready: Vec<CardRow> = sorted(&self.data()?.cards).into_iter().filter(|c| {
             c.state == "Queued"
                 && (!approved_only || c.approved)
                 && (work_states.is_empty() || c.ado_state.is_empty() || work_states.contains(&c.ado_state))
         }).collect();
-        ready.sort_by_key(|c| (priority_index(prio_types, &c.ty), priority_index(prio_states, &c.ado_state)));   // stable: ties keep the order above
+        if !approved_only {
+            ready.sort_by_key(|c| (priority_index(prio_types, &c.ty), priority_index(prio_states, &c.ado_state)));   // stable: ties keep the order above
+        }
         Ok(ready.into_iter().next())
     }
 
@@ -388,6 +391,11 @@ mod tests {
         assert_eq!(q.next_queued(false, &none, &s(&["Story"]), &s(&["Dev Doing"])).unwrap().unwrap().number, 2);
         // priority state alone: Dev Doing first
         assert_eq!(q.next_queued(false, &none, &none, &s(&["dev doing"])).unwrap().unwrap().number, 2);
+        // Manual mode: only the cards the person started are eligible, and the priorities are not used
+        q.approve(1, true, &none).unwrap();
+        q.approve(2, true, &none).unwrap();
+        assert_eq!(q.next_queued(true, &none, &s(&["Bug"]), &none).unwrap().unwrap().number, 2);   // the usual order (Story first), not the priority (Bug first)
+        assert_eq!(q.next_queued(false, &none, &s(&["Bug"]), &none).unwrap().unwrap().number, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -182,7 +182,7 @@ function renderTable(s, force) {
     : c.state === 'Queued' && c.workable !== false && !linkTag(c) ? 2 : c.state === 'Queued' ? 3 : 4);   // skipped cards always sit at the bottom
   const pt = (s.priorityTypes || []).map((x) => x.toLowerCase()), ps = (s.priorityStates || []).map((x) => x.toLowerCase());
   const pidx = (list, v) => { const i = list.indexOf(String(v || '').toLowerCase()); return i < 0 ? list.length : i; };
-  const prio = (c) => (pt.length || ps.length) && c.state === 'Queued' ? pidx(pt, c.type) * 1000 + pidx(ps, c.ado_state) : 0;   // same order the Work Manager picks the next card in
+  const prio = (c) => s.mode === 'auto' && (pt.length || ps.length) && c.state === 'Queued' ? pidx(pt, c.type) * 1000 + pidx(ps, c.ado_state) : 0;   // same order the Work Manager picks the next card in (Auto mode only: in Manual you choose)
   rows.sort((x, y) => rank(x) - rank(y) || prio(x) - prio(y));
   if (!rows.some((c) => c.number === selected)) selected = rows.length ? rows[0].number : null;
   $('empty').hidden = rows.length > 0;
