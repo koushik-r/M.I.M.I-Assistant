@@ -605,6 +605,10 @@ pub async fn update_install(w: WebviewWindow, ctx: C<'_>) -> Result<Value, Strin
         .kind(MessageDialogKind::Info).buttons(MessageDialogButtons::YesNo).blocking_show();
     if !yes { return Ok(json!({ "ok": false, "cancelled": true })); }
     let exe = match crate::update::fetch_installer(&tag) { Ok(p) => p, Err(e) => return Ok(json!({ "ok": false, "error": e })) };
+    // The background Work Manager (work-manager.exe) is a separate program that would keep its own file locked and make the
+    // silent installer skip it, so it is stopped first (the app restarts it). Not while a card is running: that waits.
+    let stopped = ctx.runner.stop(&ctx.wm_config.data_dir());
+    if stopped["ok"] != true { return Ok(json!({ "ok": false, "error": format!("{} The update was not installed; try again then.", stopped["message"].as_str().unwrap_or("The Work Manager is busy.")) })); }
     if let Err(e) = crate::update::run_installer(&exe) { return Ok(json!({ "ok": false, "error": e })); }
     std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(400)); std::process::exit(0); });
     Ok(json!({ "ok": true }))

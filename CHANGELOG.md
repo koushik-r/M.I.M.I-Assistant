@@ -4,6 +4,15 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
+## Unreleased
+
+### Work Manager
+- **Refresh shows how long it has been running.** While a sync runs the button reads *Refreshing… 12s* and counts up, so a slow sync can be told from a stuck one; after a minute its tooltip says it is taking longer than usual.
+
+### Updates
+- **The app now knows its real version.** It compared itself as 1.0.0 whatever was installed, so Settings showed v1.0.0 and kept offering an update that was already installed. The release script now refuses to build if the two version numbers differ.
+- **Updating stops the background Work Manager first** so the silent installer can replace its file too. If a card is running, the update waits and says so.
+
 ## 1.2.1 (2026-12-09)
 
 ### Work Manager

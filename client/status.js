@@ -599,7 +599,8 @@ function render(s) {
   if (!s.running) setPill('bad'); else if (!s.on) setPill('off'); else setPill(s.working ? 'working' : 'on');
   clocks();
   $('pollNow').disabled = !s.running || s.pollPending;
-  $('pollNow').textContent = s.pollPending ? '↻ Refreshing…' : '↻ Refresh';
+  if (s.pollPending) { if (!pollSince) pollSince = Date.now(); } else pollSince = 0;
+  drawPollBtn(s.pollPending);
   $('board').disabled = !s.adoUrl;
   renderStats(s);
   renderGraph(s);
@@ -609,6 +610,16 @@ function render(s) {
   refreshMulti();
 }
 
+/* the Refresh button counts the seconds while a sync is running, so a slow one can be told from a stuck one */
+let pollSince = 0, pollBusy = false;
+const clock = (ms) => { const t = Math.floor(ms / 1000); return t < 60 ? `${t}s` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+function drawPollBtn(busy = pollBusy) {
+  pollBusy = busy;
+  const b = $('pollNow'), ms = pollSince ? Date.now() - pollSince : 0;
+  b.textContent = busy ? `↻ Refreshing… ${clock(ms)}` : '↻ Refresh';
+  b.title = !busy ? 'Fetch the latest from the board now' : ms > 60000 ? 'This is taking longer than usual: Azure DevOps may be slow or the connection stuck. It keeps trying; the button comes back when it ends.' : 'Fetching the latest from the board…';
+}
+setInterval(() => { if (pollBusy) drawPollBtn(); }, 1000);
 async function tick() {
   if (gated) return;
   try { render(await api.get()); } catch { /* window closing */ }
@@ -616,7 +627,7 @@ async function tick() {
 $('ncOpen').onclick = () => api.openSettings('workManager');
 api.onRefresh(() => tick());
 async function refreshNow(b) {      // ask for a sync, then re-read a few times so the new board data and sync time show up as soon as it lands
-  if (b) b.disabled = true;
+  if (b) { b.disabled = true; pollSince = Date.now(); drawPollBtn(true); }
   for (const k of Object.keys(filters)) filters[k] = '';   // Refresh shows every card, not a filtered subset
   syncFilterInputs(); drawFilterChips(); if (cur) { renderTable(cur, true); renderCompact(cur, true); }
   await api.pollNow(); tick();

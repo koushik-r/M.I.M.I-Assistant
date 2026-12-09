@@ -8,6 +8,9 @@ New-Item -ItemType Directory -Path $out | Out-Null
 & (Join-Path $root 'server\build-release.ps1')
 if ($LASTEXITCODE) { throw 'Server build failed' }
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:USERPROFILE 'wm-tauri-target' }
+$cv = [regex]::Match((Get-Content (Join-Path $root 'client\src-tauri\Cargo.toml') -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+$tv = (Get-Content (Join-Path $root 'client\src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
+if ($cv -ne $tv) { throw "Version mismatch: Cargo.toml says $cv but tauri.conf.json says $tv. The app compares its own version (Cargo.toml) with the latest release, so they must match." }
 Push-Location (Join-Path $root 'client')
 try { npm ci; if ($LASTEXITCODE) { throw 'npm ci failed' }; npm run app:build; if ($LASTEXITCODE) { throw 'tauri build failed' } } finally { Pop-Location }
 
