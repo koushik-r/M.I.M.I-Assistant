@@ -5,7 +5,8 @@
   const nav = layer.querySelectorAll('.docs-nav button');
   const pages = layer.querySelectorAll('article[data-doc]');
   function show(name) {
-    if (![...pages].some((a) => a.dataset.doc === name)) name = 'start';
+    const gone = [...nav].find((b) => b.dataset.doc === name && b.hidden);   // a page whose menu entry is hidden for this role (Release notes: Developer only)
+    if (gone || ![...pages].some((a) => a.dataset.doc === name)) name = 'start';
     for (const a of pages) a.hidden = a.dataset.doc !== name;
     for (const b of nav) b.classList.toggle('sel', b.dataset.doc === name);
     layer.scrollTop = 0;

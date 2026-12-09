@@ -1,7 +1,7 @@
 use crate::config::Config;
 use crate::diagnose::explain;
 use crate::gitops;
-use crate::queue::{CardRow, Queue, REMOVED};
+use crate::queue::{CardRow, Queue};
 use crate::scheduler::{get_mode, get_poll_minutes};
 use serde_json::{json, Value};
 
@@ -60,12 +60,14 @@ fn build(cfg: &Config) -> anyhow::Result<Value> {
         d.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         d.iter().take(15).map(|r| r.number).collect()
     };
-    let cards: Vec<Value> = all.iter().filter(|r| r.reason.as_deref() != Some(REMOVED)).map(|r| {
+    let cards: Vec<Value> = all.iter().map(|r| {
         let (label, action) = explain(&r.state, r.reason.as_deref().unwrap_or(""), r.summary.as_deref().unwrap_or(""), &r.needs);
         json!({
             "number": r.number, "type": r.ty, "title": r.title, "state": r.state, "branch": r.branch, "repo": r.repo,
             "reason": r.reason, "summary": r.summary, "approved": r.approved, "links": r.links,
-            "updated_at": r.updated_at, "info": serde_json::from_str::<Value>(&r.info).unwrap_or(Value::Null), "session_id": r.session_id, "ado_state": r.ado_state,
+            "updated_at": r.updated_at,
+            "description": r.description.chars().take(6000).collect::<String>(), "acceptance": r.acceptance.chars().take(4000).collect::<String>(),
+            "info": serde_json::from_str::<Value>(&r.info).unwrap_or(Value::Null), "session_id": r.session_id, "ado_state": r.ado_state,
             "output": crate::util::tail_chars(&r.output, 4000), "answer_pending": !r.answer.is_empty(),
             "phase": r.phase, "run_at": r.run_at,
             "work": if matches!(r.state.as_str(), "NeedsInput" | "Failed") || (r.state == "Done" && recent_done.contains(&r.number)) { progress(cfg, r) } else { Value::Null },

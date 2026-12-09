@@ -78,7 +78,8 @@ function renderUpdate() {
   $('ver').textContent = 'v' + data.update.current;
   const u = data.update.available;
   $('updText').textContent = u ? `Version ${u.version} is available.` : '';
-  $('updNotes').hidden = !(u && u.notes); $('updNotes').textContent = u && u.notes ? u.notes : '';
+  const showNotes = !!(u && u.notes) && !!data.devMode;   // release notes: Developer only
+  $('updNotes').hidden = !showNotes; $('updNotes').textContent = showNotes ? u.notes : '';
   $('updInstall').hidden = !u;
   $('updInstall').textContent = u ? `Install ${u.version}` : 'Install';
   $('swUpdates').className = 'sw' + (data.config.checkUpdates !== false ? ' on' : '');

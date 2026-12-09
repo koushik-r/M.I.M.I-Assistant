@@ -171,10 +171,10 @@
 
         <div id="multi" class="multi" hidden><button class="btn small primary" id="sendAll"></button><span class="tiny">Sends every answer you typed. The cards then run one at a time, in queue order.</span></div>
 
-        <div class="content-grid">
+        <div class="content-grid single">
           <section class="panel panel-pad table-panel">
             <div class="section-head">
-              <div><h3>My work items</h3><div class="tiny">Select a card to inspect progress and what it needs from you</div></div>
+              <div><h3>My work items</h3><div class="tiny">Click a card to open its details, comments and Claude session</div></div>
               <span class="status-chip blue" id="matchChip">0 matching</span>
             </div>
             <div class="filterbar" id="filterbar">
@@ -195,7 +195,6 @@
             <div id="empty" class="empty" hidden>No cards match.</div>
 
           </section>
-          <aside class="panel panel-pad detail-card" id="detail"></aside>
         </div>
       </div>
     </div>
@@ -458,7 +457,7 @@
 <div id="docsLayer" hidden>
 <div class="app docs-screen">
   <div class="settings-head">
-    <div><h2>Documentation</h2><div class="muted" style="font-size:12px">Setup, how each feature works, what to check, and release notes</div></div>
+    <div><h2>Documentation</h2><div class="muted" style="font-size:12px">Setup, how each feature works, and what to check</div></div>
     <button id="docsClose" class="btn icon secondary" title="Back to the dashboard" aria-label="Close documentation" style="width:40px;height:40px;padding:0;font-size:18px">×</button>
   </div>
   <div class="docs-body">
@@ -470,7 +469,7 @@
       <button data-doc="pr">Pull requests</button>
       <button data-doc="music" data-companion>Music</button>
       <button data-doc="companion" data-companion>Her chat brain</button>
-      <button data-doc="release">Release notes</button>
+      <button data-doc="release" data-dev>Release notes</button>
     </nav>
     <div class="docs-content">
 
@@ -551,10 +550,10 @@
         <p>A card waiting for your answer closes its session after the time set in Settings, Work Manager, <b>End idle sessions after</b> (Minutes, Hours, Days or Never). The card shows a countdown, and afterwards it is read-only.</p>
         <h4>If something goes wrong</h4>
         <dl>
-          <dt>The answer box is greyed out</dt><dd>The session closed because nobody answered within the idle time. Copy the resume command from the card's details and continue in a terminal, or use Retry from scratch. A longer idle time is set in Settings, Work Manager.</dd>
+          <dt>The answer box is greyed out</dt><dd>The session closed because nobody answered within the idle time. Copy the resume command from the card's details and continue in a terminal. A longer idle time is set in Settings, Work Manager.</dd>
           <dt>The session view is empty</dt><dd>Claude has not written anything yet, or its session file is not on this computer. The resume command still works on the computer that ran it.</dd>
           <dt>A card shows Skipped</dt><dd>It already has a branch or a linked pull request, or its environment can't be mapped to a base branch. The reason is in the card's details.</dd>
-          <dt>A card shows Failed</dt><dd>Open its details: the reason and the steps the session took are listed there. You can Remove it, or use <b>Retry from scratch</b> in the details to run it again.</dd>
+          <dt>A card shows Failed</dt><dd>Open its details: the reason and the steps the session took are listed there. You can <b>Skip</b> it to move it to the bottom of the list; skipped cards are never deleted.</dd>
           <dt>Nothing starts</dt><dd>In Manual mode (the default) a card only starts after you press <b>Start</b>. Check Settings, Work Manager, Card selection, and that the Work Manager is running and on.</dd>
         </dl>
       </article>
@@ -654,6 +653,14 @@
     </div>
   </div>
 </div>
+</div>
+<div id="modal" hidden>
+  <div id="modalBack" class="modal-back">
+    <div class="modal-card panel" role="dialog" aria-modal="true" aria-label="Work item details">
+      <div class="modal-head" id="modalHead"></div>
+      <div class="modal-body" id="modalBody"><div class="detail-card" id="detail"></div></div>
+    </div>
+  </div>
 </div>
 <script src="status.js"></script>
 <script src="docs.js"></script>

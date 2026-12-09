@@ -158,7 +158,7 @@ impl Wm {
     }
     pub fn act(&self, number: &Value, kind: &str) {
         let Some(n) = Self::number(number) else { return };
-        if !["retry", "skip", "stop", "remove"].contains(&kind) { return; }
+        if !["skip", "stop"].contains(&kind) { return; }   // cards are never deleted from the list; Retry and Remove are gone
         let d = self.dir().join("actions");
         let _ = fs::create_dir_all(&d);
         let _ = fs::write(d.join(format!("{n}.{kind}")), "");
@@ -227,7 +227,6 @@ impl Wm {
         if let Some(at) = last_poll["at"].as_f64() { last_poll["at"] = json!(at * 1000.0); }
         let mut sorted = cards.clone();
         sorted.sort_by(|a, b| b["updated_at"].as_str().unwrap_or("").cmp(a["updated_at"].as_str().unwrap_or("")));
-        sorted.truncate(300);
         let get = |k: &str| q.get(k).cloned().unwrap_or(Value::Null);
         d.insert("now".into(), json!(now_ms()));
         d.insert("lastPoll".into(), last_poll);
@@ -797,8 +796,8 @@ mod tests {
         assert_eq!(wm.state()["on"], true);
         wm.set_mode("manual");
         assert_eq!(wm.mode(), "manual");
-        wm.act(&json!(12), "retry"); wm.act(&json!(13), "bogus"); wm.approve(&json!(7), true); wm.approve(&json!(8), false);
-        assert!(d.join("actions").join("12.retry").exists() && !d.join("actions").join("13.bogus").exists());
+        wm.act(&json!(12), "skip"); wm.act(&json!(14), "remove"); wm.act(&json!(13), "bogus"); wm.approve(&json!(7), true); wm.approve(&json!(8), false);
+        assert!(d.join("actions").join("12.skip").exists() && !d.join("actions").join("14.remove").exists() && !d.join("actions").join("13.bogus").exists());
         assert!(d.join("approve").join("7").exists() && d.join("approve").join("8.off").exists());
         assert!(wm.answer(&json!(5), "go ahead") && d.join("actions").join("5.answer").exists() && !wm.answer(&json!(5), "  "));
         assert!(wm.set_poll_minutes(&json!(15)) && !wm.set_poll_minutes(&json!(0)));

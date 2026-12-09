@@ -4,6 +4,17 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
+## Unreleased
+
+### Work Manager
+- **Sync runs on its own thread**, so a long Claude run no longer freezes NEXT SYNC / LAST SYNC, delays the Refresh button, or stops board details (comments, links, attachments) from updating. Refresh is picked up within about a second, and the page re-reads a few times afterwards so the new data and sync time appear straight away. NEXT SYNC shows "Syncing…" at zero.
+- **Work item details open in a modal** instead of the side panel: card details, description, attachments, links, comments, then the Claude session (answer box while it waits for you; read-only once it is closed or the card is done). Close with ✕, Esc or a click outside.
+
+- **Skip replaces Remove**: a skipped card is marked Skipped and sits at the bottom of the list. Cards are never deleted from the list, and cards removed in earlier versions show again as Skipped.
+- **Retry from scratch is gone** from the card details.
+- **Refresh shows every card**: it clears the table filters and redraws the full list; the 300-card cap is gone.
+- **Release notes are visible to the Developer only** (Documentation page and the update notes in Settings).
+
 ## 1.1.0 (2026-12-09)
 
 ### Security and sign-in

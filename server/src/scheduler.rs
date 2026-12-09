@@ -325,12 +325,26 @@ fn last_poll_record(res: &Value) -> Value {
            "new": res.get("new").and_then(|v| v.as_i64()).unwrap_or(0), "updated": res.get("updated").and_then(|v| v.as_i64()).unwrap_or(0)})
 }
 
-pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer: &mut SummaryWriter, tick_seconds: u64) {
+static SNAPSHOT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Both threads refresh the snapshot the app reads; one at a time so they never share the temp file.
+fn snapshot(cfg: &Config) {
+    let _g = SNAPSHOT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    crate::snapshot::write_snapshot(cfg);
+}
+
+/// Syncs with Azure DevOps on its own thread so a long Claude run (which blocks the main loop) never
+/// freezes the sync clocks, delays the Refresh button, or stops the board details from updating.
+fn poll_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource) {
     let mut next_poll = 0.0_f64;
     let mut last_poll = Value::Null;
     let mut interval = get_poll_minutes(&cfg);
+    let mut n: u64 = 0;
     loop {
-        cfg = crate::services::refresh(&cfg); // services added/disabled in Settings apply on the next tick
+        if n % 10 == 0 {
+            cfg = crate::services::refresh(&cfg); // services added/disabled in Settings apply within seconds
+        }
+        let mut changed = n % 5 == 0;       // keep the heartbeat in loop_state.json fresh
         let new_iv = get_poll_minutes(&cfg);
         if new_iv != interval {
             interval = new_iv;
@@ -338,8 +352,10 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
             if next_poll != 0.0 {
                 next_poll = (base + interval as f64 * 60.0).max(epoch_secs());
             }
+            changed = true;
         }
         let poll_flag = cfg.data_dir.join("poll_now"); // your 'Refresh' click in the app
+        let mut polled = false;
         if poll_flag.exists() {
             let _ = fs::remove_file(&poll_flag);
             let res = poll_once(&cfg, queue, source, true);
@@ -347,24 +363,42 @@ pub fn run_loop(mut cfg: Config, queue: &Queue, source: &dyn CardSource, writer:
             if switch_is_on(&cfg) {
                 next_poll = epoch_secs() + get_poll_minutes(&cfg) as f64 * 60.0;
             }
+            polled = true;
+        } else if switch_is_on(&cfg) && epoch_secs() >= next_poll {
+            next_poll = epoch_secs() + get_poll_minutes(&cfg) as f64 * 60.0;
+            let res = poll_once(&cfg, queue, source, false);
+            last_poll = last_poll_record(&res);
+            polled = true;
         }
-        consume_actions(&cfg, queue);
-        consume_approvals(&cfg, queue);
-        close_idle(&cfg, queue);
-        crate::graph::tick(&cfg, queue);
-        if switch_is_on(&cfg) {
-            if epoch_secs() >= next_poll {
-                next_poll = epoch_secs() + get_poll_minutes(&cfg) as f64 * 60.0;
-                let res = poll_once(&cfg, queue, source, false);
-                last_poll = last_poll_record(&res);
-            }
-            let check = |n: i64| source.current_state(n);
-            if let Err(e) = drain(&cfg, queue, writer, &check) {
-                warn!("run loop error: {e:#}");
-            }
+        if polled || changed {
+            write_loop_state(&cfg, next_poll, &last_poll);
         }
-        write_loop_state(&cfg, next_poll, &last_poll);
-        crate::snapshot::write_snapshot(&cfg);
-        std::thread::sleep(Duration::from_secs(tick_seconds));
+        if polled {
+            snapshot(&cfg);
+        }
+        n += 1;
+        std::thread::sleep(Duration::from_secs(1));
     }
+}
+
+pub fn run_loop(mut cfg: Config, queue: &Queue, source: &(dyn CardSource + Sync), writer: &mut SummaryWriter, tick_seconds: u64) {
+    std::thread::scope(|scope| {
+        let poll_cfg = cfg.clone();
+        scope.spawn(move || poll_loop(poll_cfg, queue, source));
+        loop {
+            cfg = crate::services::refresh(&cfg); // services added/disabled in Settings apply on the next tick
+            consume_actions(&cfg, queue);
+            consume_approvals(&cfg, queue);
+            close_idle(&cfg, queue);
+            crate::graph::tick(&cfg, queue);
+            if switch_is_on(&cfg) {
+                let check = |n: i64| source.current_state(n);
+                if let Err(e) = drain(&cfg, queue, writer, &check) {
+                    warn!("run loop error: {e:#}");
+                }
+            }
+            snapshot(&cfg);
+            std::thread::sleep(Duration::from_secs(tick_seconds));
+        }
+    });
 }

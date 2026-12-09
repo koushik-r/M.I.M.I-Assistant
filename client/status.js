@@ -170,7 +170,7 @@ function matches(c) {
   return true;
 }
 
-function select(number) { selected = number; if (cur) { renderTable(cur, true); renderDetail(cur, true); renderCompact(cur, true); } }
+function select(number) { selected = number; if (cur) { renderTable(cur, true); renderDetail(cur, true); renderCompact(cur, true); } }   // highlight only
 
 function renderTable(s, force) {
   const sig = JSON.stringify([s.cards, s.mode, s.running, s.working, filters, selected, s.adoUrl, s.fetchStates]);
@@ -178,8 +178,8 @@ function renderTable(s, force) {
   lastSig = sig;
   syncFilterOptions(s);
   const rows = s.cards.filter(matches);
-  const rank = (c) => (c.state === 'Running' ? 0 : blocked(c) && c.workable !== false ? 1
-    : c.state === 'Queued' && c.workable !== false && !linkTag(c) ? 2 : c.state === 'Queued' || c.state === 'Skipped' ? 3 : 4);
+  const rank = (c) => (c.state === 'Skipped' ? 5 : c.state === 'Running' ? 0 : blocked(c) && c.workable !== false ? 1
+    : c.state === 'Queued' && c.workable !== false && !linkTag(c) ? 2 : c.state === 'Queued' ? 3 : 4);   // skipped cards always sit at the bottom
   rows.sort((x, y) => rank(x) - rank(y));
   if (!rows.some((c) => c.number === selected)) selected = rows.length ? rows[0].number : null;
   $('empty').hidden = rows.length > 0;
@@ -187,9 +187,9 @@ function renderTable(s, force) {
   const manual = s.mode === 'manual';
   $('rows').replaceChildren(...rows.flatMap((c) => {
     const tr = el('tr', selected === c.number ? 'selected' : '');
-    tr.onclick = (ev) => { if (!ev.target.closest('button, a')) select(c.number); };
-    const n = el('td'); const nb = el('button', 'work-id', c.number); nb.onclick = () => select(c.number); n.append(nb);
-    const t = el('td', '', '', c.title); const ta = el('button', 'work-title', c.title || ''); ta.onclick = () => select(c.number); t.append(ta);
+    tr.onclick = (ev) => { if (!ev.target.closest('button, a')) openDetail(c.number); };
+    const n = el('td'); const nb = el('button', 'work-id', c.number); nb.onclick = () => openDetail(c.number); n.append(nb);
+    const t = el('td', '', '', c.title); const ta = el('button', 'work-title', c.title || ''); ta.onclick = () => openDetail(c.number); t.append(ta);
     const st = el('td'); if (c.ado_state) st.append(chip(c.ado_state, adoTone(c.ado_state))); else st.append(el('span', 'tiny', '-', 'Not refreshed from Azure DevOps yet'));
     const dt = el('td', 'dev'); dt.append(devChip(c, s));
     const tag = linkTag(c);
@@ -208,9 +208,11 @@ function renderTable(s, force) {
         b.onclick = async () => { b.disabled = true; await api.approve(c.number, true); setTimeout(tick, 1500); };
         ac.append(b);
       }
-      const rm = btn('Remove', 'small secondary', 'Remove this card from the list (nothing changes in Azure DevOps)');
-      rm.onclick = async () => { if (!confirm(`Remove card ${c.number} from the list?`)) return; rm.disabled = true; await api.act(c.number, 'remove'); setTimeout(tick, 2500); };
-      ac.append(rm);
+      if (c.state !== 'Skipped' && c.state !== 'Done') {
+        const sk = btn('Skip', 'small secondary', 'Mark this card as skipped and move it to the bottom. It stays in the list (nothing changes in Azure DevOps)');
+        sk.onclick = async () => { if (!confirm(`Skip card ${c.number}? It stays in the list, at the bottom.`)) return; sk.disabled = true; await api.act(c.number, 'skip'); setTimeout(tick, 1500); };
+        ac.append(sk);
+      }
     }
     if (blocked(c)) tr.classList.add('blocked');
     tr.append(n, el('td', '', c.type), st, t, dt, el('td', 'branch', c.branch || '', c.branch || ''), ac);
@@ -236,7 +238,7 @@ function pipelineRow(c, s) {
   if (Number.isFinite(since)) t.dataset.runAt = String(since);
   head.append(el('b', '', `Card ${c.number} is being worked on`), t);
   td.append(head, pipe, el('div', 'tiny', PHASES[idx].hint));
-  if (s && !s.working) td.append(el('div', 'warnline', 'No active run was found. The Work Manager may have stopped; on restart it marks this card Failed and you can Retry it.'));
+  if (s && !s.working) td.append(el('div', 'warnline', 'No active run was found. The Work Manager may have stopped; on restart it marks this card Failed.'));
   tr.append(td);
   return tr;
 }
@@ -262,48 +264,22 @@ async function sendAnswer(c, button) {
   return ok;
 }
 
-/* Everything Azure DevOps shows for the card: tags, linked pull requests, branches, attachments, links, related items and comments. */
+/* ===================== work item modal (opens from the table; same content as the Azure DevOps card) ===================== */
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n > 0 ? n + ' B' : '');
 const fmtWhen = (t) => { const d = new Date(t); return Number.isFinite(d.getTime()) ? d.toLocaleString() : ''; };
-function boardSection(c, s) {
-  const box = el('div', 'board');
-  box.append(el('div', 'eyebrow', 'Azure DevOps'));
-  const i = c.info;
-  if (!i) { box.append(el('div', 'tiny', 'Board details load on the next refresh.')); return box; }
-  const facts = el('dl', 'facts');
-  const fact = (k, v) => { if (v !== undefined && v !== null && String(v).trim() !== '') facts.append(el('dt', '', k), el('dd', '', String(v))); };
-  fact('Assigned to', i.assigned_to); fact('Priority', i.priority); fact('Area', i.area); fact('Iteration', i.iteration);
-  fact('Created', i.created ? `${fmtWhen(i.created)}${i.created_by ? ' by ' + i.created_by : ''}` : '');
-  fact('Changed', fmtWhen(i.changed));
-  if (facts.children.length) box.append(facts);
-  const row = (label, chips) => { if (!chips.length) return; const r = el('div', 'tagrow'); r.append(el('span', 'tiny', label)); for (const x of chips) r.append(x); box.append(r); };
-  const open = (url) => { if (url && s.adoUrl) api.open(url); };
-  const tag = (text, tone, title, url) => { const e = chip(text, tone, title); if (url) { e.classList.add('link'); e.onclick = () => open(url); } return e; };
-  row('Tags', String(i.tags || '').split(';').map((t) => t.trim()).filter(Boolean).map((t) => tag(t, 'gray')));
-  row('Pull requests', (i.prs || []).map((p) => tag('PR #' + p.id, 'green', 'Open the pull request in Azure DevOps', p.repo && s.adoUrl ? `${s.adoUrl}/_git/${p.repo}/pullrequest/${p.id}` : '')));
-  row('Branches', (i.branches || []).map((b) => tag(b, 'blue', b)));
-  row('Commits', (i.commits || []).map((h) => tag(h, 'gray')));
-  row('Attachments', (i.attachments || []).map((a) => tag(`${a.name}${fmtSize(a.size) ? ' · ' + fmtSize(a.size) : ''}`, 'amber', a.name)));
-  row('Related', (i.related || []).map((r) => tag(`${r.kind} #${r.id}`, 'gray', 'Open in Azure DevOps', s.adoUrl ? `${s.adoUrl}/_workitems/edit/${r.id}` : '')));
-  if ((i.hyperlinks || []).length) {
-    box.append(el('div', 'tiny', 'Links'));
-    const ul = el('ul', 'detail-list'); for (const h of i.hyperlinks) ul.append(el('li', '', h.comment ? `${h.url}  (${h.comment})` : h.url)); box.append(ul);
-  }
-  const n = (i.comments || []).length;
-  box.append(el('div', 'tiny', n ? `Comments (${i.comment_count > n ? `latest ${n} of ${i.comment_count}` : n})` : 'Comments: none'));
-  if (n) {
-    const list = el('div', 'comments');
-    for (const m of i.comments) {
-      const item = el('div', 'comment'); item.append(el('div', 'who', [m.by, fmtWhen(m.at)].filter(Boolean).join(' · ')), el('div', 'txt', m.text || ''));
-      list.append(item);
-    }
-    box.append(list);
-  }
-  return box;
-}
-
+let modalOpen = false;
 let selectedAtRender = null;
 const SESSION_LABEL = { live: ['Live', 'blue'], waiting: ['Waiting for you', 'amber'], closed: ['Closed · read-only', 'gray'] };
+
+function openDetail(number) {
+  selected = number; modalOpen = true; $('modal').hidden = false; document.body.classList.add('modal-open');
+  if (cur) { renderTable(cur, true); renderDetail(cur, true); renderCompact(cur, true); }
+}
+function closeDetail() { modalOpen = false; $('modal').hidden = true; document.body.classList.remove('modal-open'); detailSig = ''; }
+$('modalBack').onclick = (e) => { if (e.target === $('modalBack')) closeDetail(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalOpen) closeDetail(); });
+
+const msec = (label, note) => { const d = el('section', 'msec'); const h = el('div', 'msec-h'); h.append(el('div', 'eyebrow', label)); if (note) h.append(el('span', 'tiny', note)); d.append(h); return d; };
 
 function liveView(c) {
   const wrap = el('div', 'livewrap');
@@ -321,115 +297,181 @@ function liveView(c) {
   return wrap;
 }
 
-function renderDetail(s, force) {
-  const box = $('detail');
-  const c = s.cards.find((x) => x.number === selected);
-  const sig = JSON.stringify([c && { ...c, closes_in_s: Math.floor((c.closes_in_s || 0) / 60) }, s.adoUrl, s.working, s.mode]);   // the countdown is drawn by clocks(), so the box is not rebuilt every few seconds
-  if (!force && sig === detailSig) return;
-  if (!force && document.activeElement && document.activeElement.tagName === 'TEXTAREA' && box.contains(document.activeElement)) return;   // never redraw under a half-typed answer
-  const oldLive = box.querySelector('.live');
-  const keepScroll = oldLive && selectedAtRender === selected ? { top: oldLive.scrollTop, end: oldLive.scrollTop + oldLive.clientHeight >= oldLive.scrollHeight - 8 } : null;
-  selectedAtRender = selected;
-  detailSig = sig;
-  box.replaceChildren();
-  const head = el('div', 'section-head'); head.append(el('h3', '', 'Work item details'), chip(c ? 'Selected' : 'None', 'blue'));
-  box.append(head);
-  if (!c) { box.append(el('div', 'empty', 'No card selected.')); return; }
-
-  const link = s.adoUrl ? `${s.adoUrl}/_workitems/edit/${c.number}` : '';
-  const idRow = el('div', 'section-head'); idRow.append(el('h3', '', '#' + c.number));
-  const open = btn('↗ Open in Azure DevOps', 'small secondary', 'Open this work item in the browser', () => link && api.open(link)); open.disabled = !link;
-  idRow.append(open);
-  box.append(idRow, el('div', 'detail-title', c.title || ''));
-  const chips = el('div'); chips.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
-  if (c.ado_state) chips.append(chip(c.ado_state, adoTone(c.ado_state)));
-  chips.append(devChip(c, s));
-  const tag = linkTag(c); if (tag) chips.append(chip(tag, 'green', c.links || c.reason || ''));
-  if (c.type) chips.append(chip(c.type, 'gray'));
-  box.append(chips, el('div', 'detail-sep'));
-
-  // everything the table has to shorten is shown in full here
+function cardDetails(c, s) {
+  const box = msec('Card details');
+  const i = c.info || {};
   const d0 = dev(c, s);
   const facts = el('dl', 'facts');
-  const fact = (k, v, mono) => { if (!v) return; facts.append(el('dt', '', k), el('dd', mono ? 'mono' : '', v)); };
-  fact('Status', d0[0]);
-  fact('Details', d0[2] || c.links || '');
+  const fact = (k, v, mono) => { if (v === undefined || v === null || String(v).trim() === '') return; facts.append(el('dt', '', k), el('dd', mono ? 'mono' : '', String(v))); };
+  fact('Work Manager', d0[0]); fact('Details', d0[2] || c.links || '');
   if (blocked(c) && c.reason && c.reason !== d0[2]) fact('Reason', c.reason);
   fact('Type', c.type); fact('ADO state', c.ado_state);
+  fact('Assigned to', i.assigned_to); fact('Priority', i.priority); fact('Area', i.area); fact('Iteration', i.iteration);
+  fact('Created', i.created ? `${fmtWhen(i.created)}${i.created_by ? ' by ' + i.created_by : ''}` : '');
+  fact('Changed', fmtWhen(i.changed));
   fact('Repo', c.repo); fact('Branch', c.branch || 'Not created', true);
-  fact('Last updated', c.updated_at ? new Date(c.updated_at).toLocaleString() : '');
+  fact('Last updated', c.updated_at ? fmtWhen(c.updated_at) : '');
   box.append(facts);
-  box.append(boardSection(c, s));
-  if (c.session_id) {
-    const cmd = `claude --resume ${c.session_id}`;
-    const se = el('div', 'session');
-    const sh = el('div', 'section-head'); sh.append(el('div', 'eyebrow', 'Claude session'));
-    const [slabel, stone] = SESSION_LABEL[c.session] || SESSION_LABEL.closed;
-    sh.append(chip(slabel, stone)); se.append(sh);
-    if (typeof c.closes_in_s === 'number') { const t = el('div', 'tiny', '', 'The session closes when nobody answers in time (Settings, Work Manager)'); t.dataset.closesAt = String(Date.now() + c.closes_in_s * 1000); se.append(t); }
-    const lv = liveView(c); se.append(lv);
-    const idl = el('div', 'sid'); idl.append(el('code', '', c.session_id, c.session_id));
-    const ci = btn('Copy ID', 'small secondary', 'Copy the session id'); ci.onclick = () => copy(c.session_id, ci);
-    idl.append(ci);
-    const cl = el('div', 'sid'); cl.append(el('code', '', cmd, cmd));
-    const cc = btn('Copy command', 'small secondary', 'Copy the command, then paste it in a terminal to open this session'); cc.onclick = () => copy(cmd, cc);
-    cl.append(cc);
-    se.append(idl, cl, el('div', 'tiny', 'Run the command in the repo folder to open this session yourself.'));
-    box.append(se);
-    const pane = lv.querySelector('.live');
-    if (keepScroll && !keepScroll.end) pane.scrollTop = keepScroll.top; else pane.scrollTop = pane.scrollHeight;
+  if (!c.info) box.append(el('div', 'tiny', 'Board details load on the next sync.'));
+  const row = (label, chips) => { if (!chips.length) return; const r = el('div', 'tagrow'); r.append(el('span', 'tiny', label)); for (const x of chips) r.append(x); box.append(r); };
+  const tag = (text, tone, title, url) => { const e = chip(text, tone, title); if (url && s.adoUrl) { e.classList.add('link'); e.onclick = () => api.open(url); } return e; };
+  row('Tags', String(i.tags || '').split(';').map((t) => t.trim()).filter(Boolean).map((t) => tag(t, 'gray')));
+  row('Pull requests', (i.prs || []).map((p) => tag('PR #' + p.id, 'green', 'Open the pull request in Azure DevOps', p.repo && s.adoUrl ? `${s.adoUrl}/_git/${p.repo}/pullrequest/${p.id}` : '')));
+  row('Branches', (i.branches || []).map((b) => tag(b, 'blue', b)));
+  row('Commits', (i.commits || []).map((h) => tag(h, 'gray')));
+  row('Related', (i.related || []).map((r) => tag(`${r.kind} #${r.id}`, 'gray', 'Open in Azure DevOps', s.adoUrl ? `${s.adoUrl}/_workitems/edit/${r.id}` : '')));
+  return box;
+}
+
+function descriptionSection(c) {
+  const box = msec('Description');
+  box.append(c.description && c.description.trim() ? el('div', 'prose', c.description) : el('div', 'tiny', 'No description on this card.'));
+  if (c.acceptance && c.acceptance.trim()) box.append(el('div', 'tiny', 'Acceptance criteria'), el('div', 'prose', c.acceptance));
+  return box;
+}
+
+function attachmentsSection(c) {
+  const list = (c.info && c.info.attachments) || [];
+  const box = msec('Attachments', list.length ? String(list.length) : '');
+  if (!list.length) { box.append(el('div', 'tiny', 'No attachments.')); return box; }
+  const ul = el('ul', 'detail-list plain');
+  for (const a of list) ul.append(el('li', '', `${a.name}${fmtSize(a.size) ? '  ·  ' + fmtSize(a.size) : ''}`));
+  box.append(ul);
+  return box;
+}
+
+function linksSection(c, s) {
+  const list = (c.info && c.info.hyperlinks) || [];
+  const box = msec('Links', list.length ? String(list.length) : '');
+  if (!list.length) { box.append(el('div', 'tiny', 'No links.')); return box; }
+  const ul = el('ul', 'detail-list plain');
+  for (const h of list) {
+    const li = el('li');
+    if (s.adoUrl && String(h.url).startsWith(s.adoUrl)) { const a = el('button', 'work-title', h.url, 'Open in the browser'); a.onclick = () => api.open(h.url); li.append(a); }
+    else li.append(el('span', 'mono-s', h.url));
+    if (h.comment) li.append(el('span', 'tiny', '  ' + h.comment));
+    ul.append(li);
   }
-  box.append(el('div', 'detail-sep'), el('div', 'eyebrow', 'What it did'));
-  const w = c.work, steps = c.activity || [];
+  box.append(ul);
+  return box;
+}
+
+function commentsSection(c) {
+  const i = c.info || {}, n = (i.comments || []).length;
+  const box = msec('Comments', n ? (i.comment_count > n ? `latest ${n} of ${i.comment_count}` : String(n)) : '');
+  if (!n) { box.append(el('div', 'tiny', 'No comments.')); return box; }
+  const list = el('div', 'comments');
+  for (const m of i.comments) {
+    const item = el('div', 'comment'); item.append(el('div', 'who', [m.by, fmtWhen(m.at)].filter(Boolean).join(' · ')), el('div', 'txt', m.text || ''));
+    list.append(item);
+  }
+  box.append(list);
+  return box;
+}
+
+function sessionSection(c, s, keepScroll) {
+  const se = msec('Claude session');
+  se.classList.add('session');
+  const [slabel, stone] = c.session_id ? (SESSION_LABEL[c.session] || SESSION_LABEL.closed) : ['No session', 'gray'];
+  se.querySelector('.msec-h').append(chip(slabel, stone));
+  if (!c.session_id) {
+    se.append(el('div', 'tiny', c.state === 'Queued' ? 'Claude has not started on this card yet.' : 'There is no Claude session for this card.'));
+    if (blocked(c)) se.append(intervention(c, s));
+    return se;
+  }
+  if (typeof c.closes_in_s === 'number') { const t = el('div', 'tiny', '', 'The session closes when nobody answers in time (Settings, Work Manager)'); t.dataset.closesAt = String(Date.now() + c.closes_in_s * 1000); se.append(t); }
+  const lv = liveView(c); se.append(lv);
+  const pane = lv.querySelector('.live');
+  if (keepScroll && !keepScroll.end) pane.scrollTop = keepScroll.top; else setTimeout(() => { pane.scrollTop = pane.scrollHeight; }, 0);
   if (c.state === 'Running') {
     const idx = Math.max(0, PHASES.findIndex((p) => p.id === c.phase));
-    box.append(el('div', 'tiny', `${PHASES[idx].name}: ${PHASES[idx].hint}`));
+    se.append(el('div', 'tiny', `${PHASES[idx].name}: ${PHASES[idx].hint}`));
     const since = Date.parse(c.run_at);
-    if (Number.isFinite(since)) { const t = el('div', 'elapsed', '00:00:00', 'Time since this run started'); t.dataset.runAt = String(since); box.append(t); }
+    if (Number.isFinite(since)) { const t = el('div', 'elapsed', '00:00:00', 'Time since this run started'); t.dataset.runAt = String(since); se.append(t); }
   }
-  if (steps.length) {                                   // read from the session's transcript on this computer: no tokens used
-    const ol = el('ol', 'detail-list steps'); for (const l of steps) ol.append(el('li', '', l)); box.append(ol);
-  } else if (c.state !== 'Running') {
-    box.append(el('div', 'tiny', c.session_id ? 'No steps could be read for this session.' : 'Nothing done on this card yet.'));
-  }
-  if (w && w.commits && w.commits.length) {
-    box.append(el('div', 'tiny', `${w.commits.length} commit(s) on ${c.branch} in ${w.repo}${w.pushed ? ' · pushed' : ' · not pushed yet'}` + (w.uncommitted ? ` · ${w.uncommitted} uncommitted file(s)` : '')));
-    const ul = el('ol', 'detail-list'); for (const l of w.commits) ul.append(el('li', '', l)); box.append(ul);
-    if (w.file_count) box.append(el('div', 'tiny', `${w.file_count} file(s) changed`), el('pre', 'files', w.files.join('\n') + (w.file_count > w.files.length ? `\n… and ${w.file_count - w.files.length} more` : '')));
-  } else if (w && c.state !== 'Running') {
-    box.append(el('div', 'tiny', `No commits on ${c.branch} yet.`));
-  }
-  if (c.output && blocked(c)) box.append(el('div', 'tiny', "Claude's last message"), el('pre', 'out', c.output));   // the question, when it is waiting for you
+  se.append(intervention(c, s));
+  const cmd = `claude --resume ${c.session_id}`;
+  const idl = el('div', 'sid'); idl.append(el('code', '', c.session_id, c.session_id));
+  const ci = btn('Copy ID', 'small secondary', 'Copy the session id'); ci.onclick = () => copy(c.session_id, ci); idl.append(ci);
+  const cl = el('div', 'sid'); cl.append(el('code', '', cmd, cmd));
+  const cc = btn('Copy command', 'small secondary', 'Copy the command, then paste it in a terminal to open this session'); cc.onclick = () => copy(cmd, cc); cl.append(cc);
+  se.append(idl, cl, el('div', 'tiny', 'Run the command in the repo folder to open this session yourself.'));
 
-  box.append(el('div', 'detail-sep'), el('div', 'eyebrow', 'Permission / intervention'));
+  const steps = c.activity || [], w = c.work;
+  if (steps.length) { se.append(el('div', 'tiny', 'What it did')); const ol = el('ol', 'detail-list steps'); for (const l of steps) ol.append(el('li', '', l)); se.append(ol); }
+  if (w && w.commits && w.commits.length) {
+    se.append(el('div', 'tiny', `${w.commits.length} commit(s) on ${c.branch} in ${w.repo}${w.pushed ? ' · pushed' : ' · not pushed yet'}` + (w.uncommitted ? ` · ${w.uncommitted} uncommitted file(s)` : '')));
+    const ul = el('ol', 'detail-list'); for (const l of w.commits) ul.append(el('li', '', l)); se.append(ul);
+    if (w.file_count) se.append(el('div', 'tiny', `${w.file_count} file(s) changed`), el('pre', 'files', w.files.join('\n') + (w.file_count > w.files.length ? `\n… and ${w.file_count - w.files.length} more` : '')));
+  }
+  return se;
+}
+
+/* the answer box: open while Claude waits for you; read-only once the session is closed or the card is finished */
+function intervention(c, s) {
   const perm = el('div', 'permission-box');
   if (blocked(c)) {
     perm.append(chip(c.state === 'Failed' ? (c.waiting_for || 'Failed') : (c.waiting_for || 'Needs you'), c.state === 'Failed' ? 'red' : 'amber'));
     if (c.action) perm.append(el('div', 'hint', c.action));
+    if (c.output) perm.append(el('div', 'tiny', "Claude's last message"), el('pre', 'out', c.output));
     const why = c.summary || c.reason || ''; if (why) perm.append(el('pre', 'why', why));
     const shut = c.state === 'NeedsInput' && c.session === 'closed';
     const can = c.workable !== false && !!c.session_id && !c.answer_pending && !shut;
     if (c.answer_pending) perm.append(el('div', 'tiny', 'Answer sent. This card runs next, one card at a time.'));
-    else if (shut) perm.append(el('div', 'tiny', 'This session was closed because it waited too long for an answer, so it is read-only here. Copy the resume command above and continue it in a terminal, or use Retry to run the card again.'));
-    else if (!c.session_id) perm.append(el('div', 'tiny', 'There is no Claude session to continue (it failed before starting). Use Retry to run it again.'));
+    else if (shut) perm.append(el('div', 'tiny', 'This session was closed because it waited too long for an answer, so it is read-only here. Copy the resume command below and continue it in a terminal.'));
+    else if (!c.session_id) perm.append(el('div', 'tiny', 'There is no Claude session to continue (it failed before starting).'));
     else if (c.workable === false) perm.append(el('div', 'tiny', 'This card is no longer open for you in Azure DevOps.'));
     const ta = el('textarea', 'field'); ta.placeholder = shut ? 'Session closed (read-only)' : 'Type your answer to Claude’s question.';
     ta.value = drafts.get(c.number) || ''; ta.disabled = !can; ta.rows = 4;
     ta.oninput = () => { drafts.set(c.number, ta.value); refreshMulti(); };
     const send = btn('Send & continue', 'small primary', 'Resumes the Claude session with your answer, then checks and pushes the branch as usual'); send.disabled = !can;
     send.onclick = async () => { if (await sendAnswer(c, send)) setTimeout(tick, 2500); };
-    const retry = btn('Retry from scratch', 'small secondary', 'Put the card back in the queue as new work');
-    retry.onclick = async () => { retry.disabled = true; await api.act(c.number, 'retry'); setTimeout(tick, 2500); };
-    const row = el('div', 'arow'); row.append(send, retry);
+    const row = el('div', 'arow'); row.append(send);
     perm.append(ta, row);
+  } else if (c.state === 'Running') {
+    perm.append(chip('Working', 'blue'), el('div', 'hint', 'Claude is working on this card. You will be asked here if it needs you.'));
+    const stop = btn('Stop', 'small secondary', 'Stop this run now; the card stays in the list'); stop.style.marginTop = '8px';
+    stop.onclick = async () => { if (!confirm(`Stop card #${c.number}?`)) return; stop.disabled = true; await api.act(c.number, 'stop'); setTimeout(tick, 1500); };
+    perm.append(stop);
   } else {
     const d = dev(c, s);
-    perm.append(chip(c.state === 'Running' ? 'Working' : 'No intervention required', c.state === 'Running' ? 'blue' : 'green'));
-    perm.append(el('div', '', c.state === 'Running' ? 'Claude is working on this card. You will be asked here if it needs you.' : (d[2] || d[0])));
-    perm.lastChild.style.marginTop = '7px';
-    if (c.state === 'Running') { const stop = btn('Stop', 'small secondary', 'Stop this run now; the card stays in the list'); stop.style.marginTop = '8px'; stop.onclick = async () => { if (!confirm(`Stop card #${c.number}?`)) return; stop.disabled = true; await api.act(c.number, 'stop'); setTimeout(tick, 1500); }; perm.append(stop); }
+    perm.classList.add('readonly');
+    perm.append(chip(c.state === 'Done' ? 'Completed · read-only' : 'Read-only', 'gray'), el('div', 'hint', d[2] || d[0]));
   }
-  box.append(perm);
+  return perm;
+}
+
+function renderDetail(s, force) {
+  if (!modalOpen) return;
+  const box = $('detail');
+  const c = s.cards.find((x) => x.number === selected);
+  if (!c) { closeDetail(); return; }
+  const sig = JSON.stringify([c && { ...c, closes_in_s: Math.floor((c.closes_in_s || 0) / 60) }, s.adoUrl, s.working, s.mode]);   // the countdown is drawn by clocks(), so the box is not rebuilt every few seconds
+  if (!force && sig === detailSig) return;
+  if (!force && document.activeElement && document.activeElement.tagName === 'TEXTAREA' && box.contains(document.activeElement)) return;   // never redraw under a half-typed answer
+  const oldLive = box.querySelector('.live');
+  const keepScroll = oldLive && selectedAtRender === selected ? { top: oldLive.scrollTop, end: oldLive.scrollTop + oldLive.clientHeight >= oldLive.scrollHeight - 8 } : null;
+  const bodyTop = $('modalBody').scrollTop, same = selectedAtRender === selected;
+  selectedAtRender = selected;
+  detailSig = sig;
+  box.replaceChildren();
+
+  const link = s.adoUrl ? `${s.adoUrl}/_workitems/edit/${c.number}` : '';
+  const head = $('modalHead'); head.replaceChildren();
+  const ht = el('div', 'mh-title');
+  ht.append(el('div', 'eyebrow', `WORK ITEM #${c.number}`), el('h3', '', c.title || ''));
+  const chips = el('div', 'mh-chips');
+  if (c.ado_state) chips.append(chip(c.ado_state, adoTone(c.ado_state)));
+  chips.append(devChip(c, s));
+  const tag = linkTag(c); if (tag) chips.append(chip(tag, 'green', c.links || c.reason || ''));
+  if (c.type) chips.append(chip(c.type, 'gray'));
+  ht.append(chips);
+  const open = btn('↗ Open in Azure DevOps', 'small secondary', 'Open this work item in the browser', () => link && api.open(link)); open.disabled = !link;
+  const x = btn('✕', 'icon-close ghost', 'Close (Esc)', closeDetail); x.setAttribute('aria-label', 'Close');
+  head.append(ht, open, x);
+
+  box.append(cardDetails(c, s), descriptionSection(c), attachmentsSection(c), linksSection(c, s), commentsSection(c), sessionSection(c, s, keepScroll));
+  if (same) $('modalBody').scrollTop = bodyTop;
 }
 
 /* ===================== collage: compact work panel ===================== */
@@ -452,7 +494,7 @@ function renderCompact(s, force) {
   const it = el('div', 'metric'); it.style.cssText = 'padding:0;border:0;min-width:90px'; it.append(el('div', 'eyebrow', 'MY WORK ITEMS'), el('strong', '', $('itemCount').textContent)); m.append(it);
   box.append(m);
   const bar = el('div'); bar.style.cssText = 'display:flex;gap:7px;margin-top:10px';
-  const poll = btn(s.pollPending ? 'Refreshing…' : '↻ Refresh', 'small', '', async () => { poll.disabled = true; await api.pollNow(); tick(); }); poll.disabled = !s.running || s.pollPending;
+  const poll = btn(s.pollPending ? 'Refreshing…' : '↻ Refresh', 'small', '', () => refreshNow(poll)); poll.disabled = !s.running || s.pollPending;
   const board = btn('↗ ADO board', 'small secondary', '', () => s.adoUrl && api.open(`${s.adoUrl}/_boards`)); board.disabled = !s.adoUrl;
   bar.append(poll, board); box.append(bar);
   box.append(el('div', 'tiny', 'Recent cards')); box.lastChild.style.marginTop = '10px';
@@ -469,7 +511,7 @@ function renderCompact(s, force) {
   if (sel) {
     const line = el('div', 'tiny'); line.style.marginTop = '10px';
     line.append(`Selected: #${sel.number} · ${blocked(sel) ? (sel.waiting_for || 'needs you') : dev(sel, s)[0]}  `);
-    const o = btn('Open details ›', 'small ghost', 'Show this card in the Work Manager view', () => { prefs.service = 'work'; setPref('view', 'focus'); window.uiPrefs.set('service', 'work'); });
+    const o = btn('Open details ›', 'small ghost', 'Show this card in the Work Manager view', () => { prefs.service = 'work'; setPref('view', 'focus'); window.uiPrefs.set('service', 'work'); openDetail(sel.number); });
     line.append(o); box.append(line);
   }
   clocks();
@@ -483,7 +525,7 @@ function clocks() {
   const since = Date.now() - seenAt;               // time since the snapshot arrived
   let nextText, nextTitle;
   if (!s.running || !s.on || !s.nextPoll) { nextText = '--:--:--'; nextTitle = !s.running ? 'Work Manager is not running' : !s.on ? 'Paused: the Work Manager is off' : 'Starting'; }
-  else { nextText = hms(s.nextPoll - (s.now + since)); nextTitle = 'Time until the next automatic sync with Azure DevOps'; }
+  else { const left = s.nextPoll - (s.now + since); nextText = left > 0 ? hms(left) : 'Syncing…'; nextTitle = 'Time until the next automatic sync with Azure DevOps'; }
   const lp = s.lastPoll;
   let lastText = '--:--:--', lastTitle = 'No sync yet', bad = false;
   if (lp) {
@@ -559,7 +601,14 @@ async function tick() {
 }
 $('ncOpen').onclick = () => api.openSettings('workManager');
 api.onRefresh(() => tick());
-$('pollNow').onclick = async () => { $('pollNow').disabled = true; await api.pollNow(); tick(); };
+async function refreshNow(b) {      // ask for a sync, then re-read a few times so the new board data and sync time show up as soon as it lands
+  if (b) b.disabled = true;
+  for (const k of Object.keys(filters)) filters[k] = '';   // Refresh shows every card, not a filtered subset
+  syncFilterInputs(); drawFilterChips(); if (cur) { renderTable(cur, true); renderCompact(cur, true); }
+  await api.pollNow(); tick();
+  for (const ms of [1200, 2500, 5000, 9000]) setTimeout(tick, ms);
+}
+$('pollNow').onclick = () => refreshNow($('pollNow'));
 $('board').onclick = () => { if (cur && cur.adoUrl) api.open(`${cur.adoUrl}/_boards`); };
 $('sendAll').onclick = async () => {
   $('sendAll').disabled = true;

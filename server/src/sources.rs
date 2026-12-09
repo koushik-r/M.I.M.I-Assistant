@@ -171,7 +171,7 @@ pub fn build_info(f: &Value, relations: Option<&Value>, comments: &[Value]) -> S
     }).to_string()
 }
 
-pub trait CardSource {
+pub trait CardSource: Sync {
     fn fetch(&self) -> Result<Vec<Card>>;
     fn current_state(&self, _number: i64) -> Option<Result<String>> { None }
 }
