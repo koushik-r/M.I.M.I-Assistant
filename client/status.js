@@ -5,7 +5,8 @@ const hms = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${pa
 
 let cur = null;                     // last Work Manager snapshot
 let seenAt = 0;                     // when it arrived (the clocks count from here)
-let prefs = { devMode: false, theme: 'graphite', view: 'focus', service: 'work', position: 'left', workWidth: 55 };
+let prefs = { devMode: false, adminMode: false, theme: 'graphite', view: 'focus', service: 'work', position: 'left', workWidth: 55 };
+const companionMode = () => prefs.devMode || prefs.adminMode;   // Music and the Companion: Developer and Admin alike
 let selected = null;                // card number shown in the detail panel
 let lastSig = '', detailSig = '', compactSig = '';
 const drafts = new Map();           // card number -> answer typed but not sent yet (survives the 3-second refresh)
@@ -36,17 +37,21 @@ async function copy(text, button) {
 
 /* ===================== layout, view and service (persisted by the main process) ===================== */
 function setPref(key, value) { prefs[key] = value; applyLayout(); api && window.uiPrefs.set(key, value); }
-function applyDev() { for (const e of document.querySelectorAll('[data-dev]')) e.hidden = !prefs.devMode; }
+function applyDev() {
+  for (const e of document.querySelectorAll('[data-dev]')) e.hidden = !prefs.devMode;
+  for (const e of document.querySelectorAll('[data-companion]')) e.hidden = !companionMode();
+}
 function applyLayout() {
   applyDev();
-  $('viewToggle').hidden = !prefs.devMode;
-  const collage = prefs.devMode && prefs.view === 'collage';
-  $('focus').hidden = collage; $('collage').hidden = !collage; $('tabs').hidden = collage || !prefs.devMode;
+  const companion = companionMode();
+  $('viewToggle').hidden = !companion;
+  const collage = companion && prefs.view === 'collage';
+  $('focus').hidden = collage; $('collage').hidden = !collage; $('tabs').hidden = collage || !companion;
   $('viewLabel').textContent = collage ? 'Focus view' : 'Collage view';
   $('viewIcon').textContent = collage ? '▣' : '▦';
   $('footView').textContent = collage ? 'COLLAGE VIEW' : 'FOCUS VIEW';
-  $('footView').hidden = !prefs.devMode;   // there is only one layout until Developer mode is on
-  $('workView').hidden = !(prefs.service === 'work' || !prefs.devMode); $('musicView').hidden = !(prefs.devMode && prefs.service === 'music');
+  $('footView').hidden = !companion;   // there is only one layout until Developer/Admin mode is on
+  $('workView').hidden = !(prefs.service === 'work' || !companion); $('musicView').hidden = !(companion && prefs.service === 'music');
   for (const t of document.querySelectorAll('.service-tab')) {
     const on = t.dataset.service === prefs.service;
     t.classList.toggle('active', on); t.querySelector('.tab-active').hidden = !on;
@@ -656,6 +661,37 @@ api.music.languages().then((ls) => {
   for (const id of ['mlang', 'c_mlang']) for (const l of ls) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.label; $(id).append(o); }
 });
 
+/* ===================== self-lock screen: checked before anything else, even the sign-in gate =====================
+ * A lock can trip in the background (a debugger just attached, too many wrong sign-ins) while this
+ * window is already open and past the gate -- re-polled on a timer below, not just once at startup,
+ * so the person doesn't have to fully quit the tray app (a refocus alone does not reload the page). */
+async function checkLock() {
+  const s = await window.settings.lock.status().catch(() => null);
+  if (!s || !s.locked) return false;
+  if ($('lock').hidden) {
+    $('lockCode').textContent = 'Code: ' + (s.code || '');
+    document.body.classList.add('gated');
+    $('lock').hidden = false;
+    for (const e of document.body.children) if (e.id !== 'lock' && e.tagName !== 'SCRIPT') e.inert = true;
+  }
+  return true;
+}
+setInterval(checkLock, 4000);
+$('lockGo').onclick = async () => {
+  $('lockMsg').textContent = '';
+  const r = await window.settings.lock.unlock($('lockKey').value);
+  if (!r.ok) { $('lockMsg').textContent = r.error; return; }
+  location.reload();
+};
+$('lockKey').onkeydown = (e) => { if (e.key === 'Enter') $('lockGo').click(); };
+$('lockDevGo').onclick = async () => {
+  $('lockDevMsg').textContent = '';
+  const r = await window.settings.lock.devGenerate($('lockDevId').value, $('lockDevPw').value);
+  if (!r.ok) { $('lockDevMsg').textContent = r.error; return; }
+  $('lockKey').value = r.key;
+  $('lockDevMsg').textContent = 'Key computed and filled in above. Click Unlock.';
+};
+
 /* ===================== sign-in gate: asked first, every time the app starts ===================== */
 let gated = true, creating = false, hasUser = true;
 function setGate(on) {
@@ -705,6 +741,6 @@ if (window.__TAURI__) window.__TAURI__.event.listen('ui', (e) => { if (e.payload
 /* ===================== start ===================== */
 buildHead();
 applyLayout();
-openGate();
+checkLock().then((locked) => { if (!locked) openGate(); });
 setInterval(tick, 3000);
 setInterval(clocks, 1000);

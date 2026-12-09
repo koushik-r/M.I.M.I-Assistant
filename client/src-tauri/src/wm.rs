@@ -101,10 +101,25 @@ mod userenv {
         announce();
         r == ERROR_SUCCESS || r == 2   // 2: it was not there
     }
+    /// Reads the value back (used to fetch states from Azure DevOps with the saved token, without
+    /// asking for it again -- `std::env::var` alone only sees it once this process has set it itself).
+    pub fn get(name: &str) -> Option<String> {
+        let k = open(KEY_QUERY_VALUE)?;
+        let mut len: u32 = 0;
+        let ok = unsafe { RegQueryValueExW(k, wide(name).as_ptr(), null(), null_mut(), null_mut(), &mut len) } == ERROR_SUCCESS && len > 0;
+        let mut buf = vec![0u16; (len as usize) / 2 + 1];
+        let got = ok && unsafe { RegQueryValueExW(k, wide(name).as_ptr(), null(), null_mut(), buf.as_mut_ptr() as *mut u8, &mut len) } == ERROR_SUCCESS;
+        unsafe { RegCloseKey(k) };
+        if !got { return None; }
+        let s = String::from_utf16_lossy(&buf);
+        let s = s.trim_end_matches('\0').to_string();
+        (!s.is_empty()).then_some(s)
+    }
 }
 #[cfg(not(windows))]
 mod userenv {
     pub fn exists(_: &str) -> bool { false }
+    pub fn get(_: &str) -> Option<String> { None }
     pub fn set(_: &str, _: &str) -> bool { false }
     pub fn remove(_: &str) -> bool { true }
 }
@@ -257,6 +272,12 @@ impl Wm {
     }
     pub fn cached_pat_set(&self) -> Option<bool> { *self.pat.lock().unwrap() }
 
+    /// The saved token's plain value, for a request this app makes itself (states, token check).
+    /// Never sent to the page: only used server-side-in-process and discarded.
+    pub fn current_pat(&self) -> Option<String> {
+        std::env::var(pat_var()).ok().filter(|t| !t.is_empty()).or_else(|| userenv::get(pat_var()))
+    }
+
     pub fn set_pat(&self, token: &str, org: &str, project: &str) -> Result<(), String> {
         let t = token.trim();
         if t.is_empty() || t.len() > 300 || t.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("That does not look like a token (no spaces or line breaks)".into()); }
@@ -350,6 +371,63 @@ pub fn verify_read_only(org: &str, project: &str, token: &str) -> Result<(), Str
         }
     }
     Err(format!("Could not confirm that this token is read-only. {READ_ONLY_MSG}"))
+}
+
+const ADO_RESOURCE: &str = "499b84ac-1321-427f-aa17-267ca6975798";
+
+/// A bearer token from the Azure CLI, for the same organization the Work Manager itself would use
+/// when "auth" is "az". Requires `az login` to already have been run.
+fn az_bearer_token() -> Result<String, String> {
+    let mut c = Command::new("az");
+    c.args(["account", "get-access-token", "--resource", ADO_RESOURCE, "--output", "json"]);
+    let out = hide(&mut c).output().map_err(|e| format!("Could not run az: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
+        return Err(format!("az could not get a token; run `az login` first.{}", if last.is_empty() { String::new() } else { format!(" ({last})") }));
+    }
+    let d: Value = serde_json::from_slice(&out.stdout).map_err(|_| "az returned an unreadable token response".to_string())?;
+    d.get("accessToken").and_then(|t| t.as_str()).map(str::to_string).filter(|t| !t.is_empty())
+        .ok_or_else(|| "az returned an unreadable token response".to_string())
+}
+
+/// Every state Azure DevOps has for the given work item types, board order preserved and duplicates
+/// removed (states shared by several types, e.g. "New", only appear once). Used so the person picks
+/// "States to show" / "States to work on" from the board's real list instead of typing them.
+pub fn fetch_states(org: &str, project: &str, auth: &str, pat: Option<&str>, types: &[String]) -> Result<Vec<String>, String> {
+    let org = org.trim().trim_end_matches('/');
+    let project = project.trim();
+    if org.is_empty() || project.is_empty() { return Err("Save the Organization URL and Project first.".into()); }
+    let types: Vec<&str> = types.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
+    if types.is_empty() { return Err("Enter at least one work item type first, then fetch states.".into()); }
+    let auth_header = if auth == "az" {
+        format!("Bearer {}", az_bearer_token()?)
+    } else {
+        let token = pat.filter(|t| !t.is_empty()).ok_or_else(|| "Save the Azure DevOps token first, then fetch states.".to_string())?;
+        format!("Basic {}", b64(format!(":{token}").as_bytes()))
+    };
+    let proj = project.replace(' ', "%20");
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).build();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    for ty in &types {
+        let url = format!("{org}/{proj}/_apis/wit/workitemtypes/{}/states?api-version=7.1", ty.replace(' ', "%20"));
+        let res = agent.get(&url).set("Authorization", &auth_header).set("Accept", "application/json").call();
+        let body: Value = match res {
+            Ok(r) => r.into_json().map_err(|_| "Azure DevOps answered something unreadable".to_string())?,
+            Err(ureq::Error::Status(401, _)) => return Err("Azure DevOps did not accept the token or sign-in.".into()),
+            Err(ureq::Error::Status(404, _)) => return Err(format!("Work item type '{ty}' was not found in this project.")),
+            Err(ureq::Error::Status(c, _)) => return Err(format!("Azure DevOps answered HTTP {c} while fetching states for '{ty}'.")),
+            Err(e) => return Err(format!("Could not reach Azure DevOps: {e}")),
+        };
+        for s in body["value"].as_array().cloned().unwrap_or_default() {
+            if let Some(name) = s["name"].as_str() {
+                if seen.insert(name.to_string()) { out.push(name.to_string()); }
+            }
+        }
+    }
+    if out.is_empty() { return Err("Azure DevOps returned no states for these work item types.".into()); }
+    Ok(out)
 }
 
 fn countdown(ms: f64) -> String {

@@ -9,6 +9,10 @@ mod server;
 mod store;
 mod unlock;
 mod devcreds;
+mod admincreds;
+mod pepper;
+mod integrity_hash;
+mod sentinel;
 mod update;
 mod watch;
 mod wm;
@@ -45,7 +49,7 @@ pub(crate) fn user_dir() -> PathBuf {
     wm::app_folder(&std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(".")))
 }
 
-fn dev_on(app: &AppHandle) -> bool { app.try_state::<Arc<ctx::Ctx>>().map_or(false, |c| c.dev_mode()) }
+fn dev_on(app: &AppHandle) -> bool { app.try_state::<Arc<ctx::Ctx>>().map_or(false, |c| c.has_companion()) }
 
 fn view(lib: &Library) -> LibraryView { LibraryView { active: lib.active.clone(), items: lib.items.clone() } }
 
@@ -193,12 +197,13 @@ fn main() {
             companions_list, companion_import, companion_select, companion_remove, companion_tune, companion_read, companions_window,
             cmds::ready, cmds::ask, cmds::set_interactive, cmds::focus_overlay, cmds::menu, cmds::read, cmds::music_list, cmds::music_state,
             cmds::music_volume, cmds::settings_open, cmds::settings_close, cmds::settings_get, cmds::settings_save, cmds::settings_pref,
-            cmds::settings_folder, cmds::services_pick, cmds::services_save, cmds::repos_scan, cmds::wm_save, cmds::wm_pat, cmds::wm_start,
+            cmds::settings_folder, cmds::services_pick, cmds::services_save, cmds::repos_scan, cmds::wm_save, cmds::wm_pat, cmds::wm_states_fetch, cmds::wm_start,
             cmds::wm_stop, cmds::wm_restart, cmds::az_login, cmds::az_status, cmds::ui_get, cmds::ui_set, cmds::work_manager_get,
             cmds::graph_get, cmds::graph_save, cmds::graph_now, cmds::repo_branches, cmds::work_manager_pollminutes, cmds::work_manager_idleminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
             cmds::work_manager_answer, cmds::music_get, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
             cmds::session_get, cmds::sign_in, cmds::create_account, cmds::sign_out, cmds::user_save, cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
+            cmds::lock_status, cmds::lock_unlock, cmds::lock_dev_generate,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -207,6 +212,7 @@ fn main() {
             let mut store = store::Store::open(dir.join("state.json"));
             match config.start_state.as_str() { "on" => { store.state.insert("on".into(), serde_json::json!(true)); } "off" => { store.state.insert("on".into(), serde_json::json!(false)); } _ => {} }
             let wm_config = wm::WmConfig::new(&dir);
+            sentinel::init(wm_config.data_dir());
             let events_file = if config.events_file.is_empty() { wm_config.data_dir().join("events.jsonl").to_string_lossy().into_owned() } else { config.events_file.clone() };
             let (port, hotkey, auto_start) = (config.port, config.hotkey.clone(), true);   // the Work Manager always starts with the app (no setting)
             let ctx = Arc::new(ctx::Ctx {
@@ -216,6 +222,9 @@ fn main() {
                 events_file: events_file.clone(), ready: std::sync::atomic::AtomicBool::new(false), tray: Mutex::new(None),
             });
             app.manage(ctx.clone());
+            // Restore an unexpired sign-in quietly: just the session, not the sign-in side effects
+            // (showing the companion window, etc.), which run once the windows have actually loaded.
+            if let Some(role) = unlock::load_session(&dir) { unlock::set_session(Some(role)); }
             ctx.create_tray()?;
             cmds::open_status(&ctx);   // the window opens at every start, and its first screen is the sign-in
             if !hotkey.is_empty() { if let Err(e) = cmds::apply_hotkey(&handle, "", &hotkey) { eprintln!("{e}"); } }
@@ -225,7 +234,20 @@ fn main() {
                 c.wm.pat_status();
                 c.push_settings();
                 let data = c.wm_config.data_dir();
-                if auto_start && c.wm_config.missing(c.wm.cached_pat_set()).is_empty() && !c.runner.running(&data) { c.runner.start(&data); c.push_settings(); }
+                if auto_start && !sentinel::locked() && c.wm_config.missing(c.wm.cached_pat_set()).is_empty() && !c.runner.running(&data) { c.runner.start(&data); c.push_settings(); }
+            }); }
+            { let c = ctx.clone(); std::thread::spawn(move || {
+                // Checked once at startup, then again every so often; once locked there is nothing left to check.
+                loop {
+                    if sentinel::locked() { break; }
+                    if sentinel::sweep(c.runner.source.as_deref()).is_some() {
+                        let d = c.wm_config.data_dir();
+                        if c.runner.running(&d) { c.runner.stop(&d); }
+                        c.push_status();
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(25));
+                }
             }); }
             { let c = ctx.clone(); std::thread::spawn(move || loop { std::thread::sleep(std::time::Duration::from_secs(15)); c.rebuild_tray(); }); }
             { let c = ctx.clone(); std::thread::spawn(move || {

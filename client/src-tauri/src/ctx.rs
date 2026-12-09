@@ -42,9 +42,11 @@ impl Ctx {
         let s = self.store.lock().unwrap();
         let theme = s.str("theme").filter(|t| THEMES.contains(t)).unwrap_or("graphite");
         let w = s.num("workWidth").filter(|w| w.fract() == 0.0 && (35.0..=65.0).contains(w)).unwrap_or(55.0);
-        let dev = crate::unlock::session() == Some(crate::unlock::Role::Dev) && crate::unlock::configured();
-        json!({ "theme": theme, "devMode": dev, "role": if dev { "dev" } else if crate::unlock::session().is_some() { "user" } else { "none" }, "view": if dev && s.str("view") == Some("collage") { "collage" } else { "focus" },
-            "service": if dev && s.str("service") == Some("music") { "music" } else { "work" },
+        let dev = self.dev_mode();
+        let admin = self.is_admin();
+        let companion = self.has_companion();
+        json!({ "theme": theme, "devMode": dev, "adminMode": admin, "role": self.role(), "view": if companion && s.str("view") == Some("collage") { "collage" } else { "focus" },
+            "service": if companion && s.str("service") == Some("music") { "music" } else { "work" },
             "position": if s.str("position") == Some("right") { "right" } else { "left" }, "workWidth": w })
     }
     pub fn theme_color(&self) -> tauri::window::Color {
@@ -76,10 +78,14 @@ impl Ctx {
     }
 
     pub fn prefs(&self) -> Value {
-        let (name, port) = { let c = self.config.lock().unwrap(); (c.name.clone(), c.port) };
+        let (name, port, music_on, cards_on, updates_on, chat_on) = {
+            let c = self.config.lock().unwrap();
+            (c.name.clone(), c.port, c.companion_music, c.companion_cards, c.companion_updates, c.companion_chat)
+        };
         let s = self.store.lock().unwrap();
         json!({ "name": name, "size": s.state.get("size").cloned().unwrap_or(json!(1)), "roam": s.str("roam").unwrap_or("floor"),
-            "volume": s.num("volume").unwrap_or(0.7), "theme": s.str("theme").filter(|t| THEMES.contains(t)).unwrap_or("graphite"), "port": port })
+            "volume": s.num("volume").unwrap_or(0.7), "theme": s.str("theme").filter(|t| THEMES.contains(t)).unwrap_or("graphite"), "port": port,
+            "musicEnabled": music_on, "cardsEnabled": cards_on, "updatesEnabled": updates_on, "chatEnabled": chat_on })
     }
 
     /// Developer mode: Music and the Companion are available only while this is true.
@@ -87,23 +93,46 @@ impl Ctx {
         crate::unlock::configured() && crate::unlock::session() == Some(crate::unlock::Role::Dev)
     }
 
-    /// "dev", "user" or "none": who is signed in. The page only ever shows what this says.
+    /// Admin mode: Music and the Companion, like Developer, and can unlock this computer (sentinel.rs).
+    /// Unlike Developer it never sees the one user account's settings or "Delete app data".
+    pub fn is_admin(&self) -> bool {
+        crate::unlock::admin_configured() && crate::unlock::session() == Some(crate::unlock::Role::Admin)
+    }
+
+    /// Music and the Companion are available to Developer and Admin alike.
+    pub fn has_companion(&self) -> bool { self.dev_mode() || self.is_admin() }
+
+    /// "dev", "admin", "user" or "none": who is signed in. The page only ever shows what this says.
     pub fn role(&self) -> &'static str {
-        match crate::unlock::session() { Some(crate::unlock::Role::Dev) if self.dev_mode() => "dev", Some(_) => "user", None => "none" }
+        match crate::unlock::session() {
+            Some(crate::unlock::Role::Dev) if self.dev_mode() => "dev",
+            Some(crate::unlock::Role::Admin) if self.is_admin() => "admin",
+            Some(_) => "user",
+            None => "none",
+        }
     }
 
     pub fn set_user_in(&self, signed_in: bool) {
         crate::unlock::set_session(if signed_in { Some(crate::unlock::Role::User) } else { None });
-        self.push_settings();
-        self.push_ui();
-        self.push_status();
+        self.after_role_change();
+    }
+
+    /// Admin gets Music and the Companion, same as Developer; see has_companion().
+    pub fn set_admin_mode(&self, enabled: bool) {
+        crate::unlock::set_session(if enabled { Some(crate::unlock::Role::Admin) } else { None });
+        self.after_role_change();
     }
 
     pub fn set_dev_mode(&self, enabled: bool) {
-        {
-            crate::unlock::set_session(if enabled { Some(crate::unlock::Role::Dev) } else { None });
-        }
-        if enabled {
+        crate::unlock::set_session(if enabled { Some(crate::unlock::Role::Dev) } else { None });
+        self.after_role_change();
+    }
+
+    /// Shows or hides the Companion/Music window to match whoever is signed in now
+    /// (checked fresh, not from the `enabled` flag of whichever setter just ran, so the three
+    /// setters above can be called in any order without fighting over the end state).
+    fn after_role_change(&self) {
+        if self.has_companion() {
             let on = self.store.lock().unwrap().on();
             self.set_power(on);
         } else {
@@ -117,7 +146,7 @@ impl Ctx {
         self.push_status();
     }
 
-    pub fn is_on(&self) -> bool { self.dev_mode() && self.store.lock().unwrap().on() }
+    pub fn is_on(&self) -> bool { self.has_companion() && self.store.lock().unwrap().on() }
 
     pub fn status_json(&self) -> Value {
         json!({ "on": self.is_on(), "unread": self.store.lock().unwrap().pending().len(), "music": self.music_state.lock().unwrap().clone() })
@@ -130,7 +159,7 @@ impl Ctx {
     }
 
     pub fn set_power(&self, on: bool) {
-        if !self.dev_mode() {   // the desktop companion is part of Developer mode; keep it hidden
+        if !self.has_companion() {   // the desktop companion is Developer/Admin only; keep it hidden
             if let Some(w) = self.app.get_webview_window("main") { crate::hide_window(&w); }
             self.rebuild_tray();
             return;
@@ -174,7 +203,7 @@ impl Ctx {
     }
 
     pub fn music_command(&self, action: &str, id: Option<i64>) {
-        if !self.dev_mode() { return; }
+        if !self.has_companion() { return; }
         if !self.is_on() {
             if !["play", "toggle", "play-id"].contains(&action) { return; }
             self.set_power(true);
@@ -182,7 +211,7 @@ impl Ctx {
         self.send("music", json!({ "action": action, "id": id }));
     }
     pub fn send_music_list(&self) {
-        if !self.dev_mode() { return; }
+        if !self.has_companion() { return; }
         self.send("music-list", self.music.tracks());
         self.push_settings();
         self.push_status();
@@ -195,7 +224,7 @@ impl Ctx {
         let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
         let sep = || PredefinedMenuItem::separator(app);
         let menu = Menu::new(app)?;
-        let dev = self.dev_mode();
+        let dev = self.has_companion();
         if dev { menu.append(&item("power", if on { "Turn off" } else { "Turn on" })?)?; }
         menu.append(&item("wm_open", "Work Management…")?)?;
         let (label, checked, enabled) = self.wm.menu_label();
@@ -244,7 +273,7 @@ impl Ctx {
     pub fn rebuild_tray(&self) {
         let Ok(menu) = self.build_menu() else { return };
         let name = self.config.lock().unwrap().name.clone();
-        let tip = if self.dev_mode() { format!("{name} ({})", if self.is_on() { "on" } else { "off" }) } else { "Work Management".to_string() };
+        let tip = if self.has_companion() { format!("{name} ({})", if self.is_on() { "on" } else { "off" }) } else { "Work Management".to_string() };
         if let Some(t) = self.tray.lock().unwrap().as_ref() { let _ = t.set_menu(Some(menu)); let _ = t.set_tooltip(Some(tip)); }
     }
 
@@ -256,7 +285,7 @@ impl Ctx {
             .show_menu_on_left_click(false)
             .on_tray_icon_event(move |_t, ev| {
                 if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
-                    if me.dev_mode() { me.set_power(!me.is_on()); } else { crate::cmds::open_status(&me); }
+                    if me.has_companion() { me.set_power(!me.is_on()); } else { crate::cmds::open_status(&me); }
                 }
             })
             .build(&self.app)?;
@@ -266,7 +295,7 @@ impl Ctx {
     }
 
     pub fn menu_event(self: &Arc<Self>, id: &str) {
-        if !self.dev_mode() && !matches!(id, "wm_open" | "wm_toggle" | "update" | "quit") { return; }
+        if !self.has_companion() && !matches!(id, "wm_open" | "wm_toggle" | "update" | "quit") { return; }
         match id {
             "power" => self.set_power(!self.is_on()),
             "wm_open" => crate::cmds::open_status(self),

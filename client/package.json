@@ -7,7 +7,7 @@
     "build:web": "node build-web.js",
     "tauri": "tauri",
     "app:dev": "npm run build:web && tauri dev",
-    "app:build": "npm run build:web && npm run build:work-manager && tauri build"
+    "app:build": "npm run build:web && npm run build:work-manager && powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/set-integrity-hash.ps1 && tauri build"
   },
   "keywords": [],
   "author": "Koushik",

@@ -18,6 +18,10 @@ pub struct Config {
     pub youtube_api_key: String,
     pub auto_start_work_manager: bool,
     pub check_updates: bool,
+    pub companion_music: bool,     // whether the companion shows the music player and song announcements
+    pub companion_cards: bool,     // whether the companion shows Work Manager card alerts
+    pub companion_updates: bool,   // whether the companion mentions an available app update (Settings still checks either way)
+    pub companion_chat: bool,      // whether the companion can be chatted with
     #[serde(skip)]
     pub file: PathBuf,
 }
@@ -39,7 +43,7 @@ impl Default for Config {
     fn default() -> Self {
         Config { name: "Mimi".into(), start_state: "last".into(), hotkey: "Control+I".into(), port: 47800, backend_url: String::new(),
             backend_token_env: "WORKMGMT_COMPANION_TOKEN".into(), backend_kind: "custom".into(), backend_model: String::new(), events_file: String::new(), youtube_api_key: String::new(),
-            auto_start_work_manager: true, check_updates: true, file: PathBuf::new() }
+            auto_start_work_manager: true, check_updates: true, companion_music: false, companion_cards: true, companion_updates: true, companion_chat: false, file: PathBuf::new() }
     }
 }
 
@@ -68,7 +72,8 @@ impl Config {
     pub fn public(&self) -> Value {
         json!({ "name": self.name, "hotkey": self.hotkey, "port": self.port, "startState": self.start_state, "backendUrl": self.backend_url,
             "backendTokenEnv": self.backend_token_env, "backendKind": self.backend_kind, "backendModel": self.backend_model, "eventsFile": self.events_file, "youtubeApiKey": self.youtube_api_key,
-            "autoStartWorkManager": self.auto_start_work_manager, "checkUpdates": self.check_updates })
+            "autoStartWorkManager": self.auto_start_work_manager, "checkUpdates": self.check_updates,
+            "companionMusic": self.companion_music, "companionCards": self.companion_cards, "companionUpdates": self.companion_updates, "companionChat": self.companion_chat })
     }
 
     pub fn validate(&self, c: &Value) -> Result<Config, String> {
@@ -107,6 +112,11 @@ impl Config {
         }
         out.auto_start_work_manager = c.get("autoStartWorkManager").and_then(Value::as_bool) != Some(false);
         out.check_updates = c.get("checkUpdates").and_then(Value::as_bool) != Some(false);
+        // Absent (rather than explicitly true/false) keeps whatever was already saved, instead of guessing a default.
+        if let Some(b) = c.get("companionMusic").and_then(Value::as_bool) { out.companion_music = b; }
+        if let Some(b) = c.get("companionCards").and_then(Value::as_bool) { out.companion_cards = b; }
+        if let Some(b) = c.get("companionUpdates").and_then(Value::as_bool) { out.companion_updates = b; }
+        if let Some(b) = c.get("companionChat").and_then(Value::as_bool) { out.companion_chat = b; }
         Ok(out)
     }
 

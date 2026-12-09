@@ -80,9 +80,15 @@
     update: { check: call('update_check'), install: call('update_install') },
     folder: (title) => invoke('settings_folder', { title }),
     session: { get: call('session_get'), signIn: (id, password) => invoke('sign_in', { id, password }), createAccount: (name, password) => invoke('create_account', { name, password }), signOut: () => invoke('sign_out'), saveUser: (name, password) => invoke('user_save', { name, password }) },
+    lock: {
+      status: call('lock_status'),
+      unlock: (key) => invoke('lock_unlock', { key }),
+      devGenerate: (id, password) => invoke('lock_dev_generate', { id, password }),
+    },
     workManagerConfig: {
       save: (values) => invoke('wm_save', { values }),
       setPat: (token) => invoke('wm_pat', { token }),
+      fetchStates: (types) => invoke('wm_states_fetch', { types }),
       start: call('wm_start'), stop: call('wm_stop'), restart: call('wm_restart'),
       azLogin: call('az_login'), azStatus: call('az_status'),
     },

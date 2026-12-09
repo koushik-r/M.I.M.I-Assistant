@@ -270,11 +270,16 @@ fn yt_get(path: &str, params: &[(&str, String)], key: &str) -> Result<Value, Str
         Err(ureq::Error::Status(code, resp)) => {
             let body: Value = resp.into_json().unwrap_or(json!({}));
             let reason = body["error"]["errors"][0]["reason"].as_str().unwrap_or("").to_string();
+            let message = body["error"]["message"].as_str().unwrap_or("").to_string();
             if reason == "quotaExceeded" || reason == "rateLimitExceeded" { return Err("YouTube: the free daily search limit is used up. It resets at midnight Pacific time; cached searches still work.".into()); }
             if code == 400 || code == 403 {
-                return Err(format!("YouTube rejected the API key ({}). Check it in Settings > Music and that \"YouTube Data API v3\" is enabled.", if reason.is_empty() { format!("HTTP {code}") } else { reason }));
+                // Google's own message says exactly what's wrong (API not enabled, key invalid, key restricted...); show it verbatim when present.
+                let why = if !message.is_empty() { message } else if !reason.is_empty() { reason } else { format!("HTTP {code}") };
+                return Err(format!(
+                    "YouTube rejected the API key: {why}\n\nCheck in Google Cloud Console, for the SAME project the key belongs to: \"YouTube Data API v3\" is enabled (APIs & Services > Library), and under the key's own settings (APIs & Services > Credentials) its Application restrictions are \"None\" or \"IP addresses\" -- \"HTTP referrers\", \"Android apps\" and \"iOS apps\" all block a desktop app like this one, even once the API is enabled."
+                ));
             }
-            Err(format!("YouTube answered HTTP {code}"))
+            Err(format!("YouTube answered HTTP {code}{}", if message.is_empty() { String::new() } else { format!(": {message}") }))
         }
         Err(ureq::Error::Transport(t)) => Err(if t.to_string().to_lowercase().contains("timed out") { "YouTube did not answer in 10 seconds".into() } else { "YouTube could not be reached".into() }),
     }

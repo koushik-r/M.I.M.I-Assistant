@@ -1,6 +1,9 @@
-//! Sign-in: the built-in developer pair unlocks Developer mode; the one user account is the normal view. Music and the Companion exist only after the right ID and password are entered.
+//! Sign-in: the built-in developer pair unlocks Developer mode (all access); the built-in admin pair
+//! unlocks Admin mode (delete app data, unlock this computer -- nothing else visible); the one user
+//! account is the normal view. Music and the Companion exist only after the Developer ID and password.
 //! This is an access gate, not strong security: only salted hashes are built into the app, but anyone who can edit the program could remove the gate.
-use crate::devcreds::{ID_HASH, PW_HASH, SALT};
+use crate::devcreds;
+use crate::admincreds;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -10,9 +13,9 @@ const MAX_FAILS: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(60);
 static FAILS: Mutex<(u32, Option<Instant>)> = Mutex::new((0, None));
 
-fn hash(value: &str) -> String {
+fn hash_with(salt: &str, value: &str) -> String {
     let mut h = Sha256::new();
-    h.update(SALT.as_bytes());
+    h.update(salt.as_bytes());
     h.update(b":");
     h.update(value.as_bytes());
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
@@ -22,21 +25,94 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-pub fn configured() -> bool { !ID_HASH.is_empty() && !PW_HASH.is_empty() }
+pub fn configured() -> bool { !devcreds::ID_HASH.is_empty() && !devcreds::PW_HASH.is_empty() }
+pub fn admin_configured() -> bool { !admincreds::ID_HASH.is_empty() && !admincreds::PW_HASH.is_empty() }
 
-/// Who is signed in. Kept in memory only, so the app asks for a sign-in at every start and nothing in a file can fake it.
+/// Checks the Developer or Admin ID and password without starting a session. Used by the lock
+/// screen's unlock step, which must work even while signed out (and even while locked).
+pub fn verify_privileged(id: &str, password: &str) -> bool { check_dev(id, password) || check_admin(id, password) }
+
+/// Who is signed in, for this run of the app.
 static SESSION: Mutex<Option<Role>> = Mutex::new(None);
 pub fn session() -> Option<Role> { *SESSION.lock().unwrap() }
 pub fn set_session(r: Option<Role>) { *SESSION.lock().unwrap() = r; }
 pub fn signed_in() -> bool { session().is_some() }
 
-fn check(id: &str, password: &str) -> bool {
-    let (a, b) = (same(&hash(id.trim()), ID_HASH), same(&hash(password), PW_HASH));
+fn role_tag(r: Role) -> &'static str { match r { Role::Dev => "dev", Role::Admin => "admin", Role::User => "user" } }
+
+/// Today's date, local time, as YYYY-MM-DD -- all that a day-boundary check needs.
+fn today() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let tz_offset = {
+        #[cfg(windows)] { windows_utc_offset_secs() }
+        #[cfg(not(windows))] { 0 }
+    };
+    let days = (secs + tz_offset).div_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+#[cfg(windows)]
+fn windows_utc_offset_secs() -> i64 {
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_ID_INVALID};
+    unsafe {
+        let mut tzi: windows_sys::Win32::System::Time::TIME_ZONE_INFORMATION = std::mem::zeroed();
+        if GetTimeZoneInformation(&mut tzi) == TIME_ZONE_ID_INVALID { return 0; }
+        -(tzi.Bias as i64) * 60
+    }
+}
+/// Howard Hinnant's civil-from-days algorithm (proleptic Gregorian), good for any date this app will ever see.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn session_mac(role: Role, date: &str) -> String { hash_with(&crate::sentinel::fingerprint(), &format!("{}:{date}", role_tag(role))) }
+fn session_file(dir: &Path) -> PathBuf { dir.join("session.json") }
+
+/// Remembers who is signed in, for today only. Tomorrow the file no longer matches and is ignored (and removed),
+/// so a user who never reopens the app before closing it still needs to sign in again every day.
+pub fn save_session(dir: &Path, role: Role) {
+    let date = today();
+    let v = serde_json::json!({ "role": role_tag(role), "date": date, "mac": session_mac(role, &date) });
+    let _ = std::fs::create_dir_all(dir);
+    let tmp = dir.join("session.json.tmp");
+    if std::fs::write(&tmp, v.to_string()).is_ok() { let _ = std::fs::rename(&tmp, session_file(dir)); }
+}
+
+/// What a fresh app start should sign back in as, if anything: only a session saved today, for this machine.
+pub fn load_session(dir: &Path) -> Option<Role> {
+    let v: serde_json::Value = std::fs::read_to_string(session_file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok())?;
+    let role = match v["role"].as_str()? { "dev" => Role::Dev, "admin" => Role::Admin, "user" => Role::User, _ => return None };
+    let date = v["date"].as_str()?.to_string();
+    let today = today();
+    let ok = date == today && same(v["mac"].as_str().unwrap_or(""), &session_mac(role, &date));
+    if !ok { let _ = std::fs::remove_file(session_file(dir)); return None; }
+    if role == Role::User && !user_exists(dir) { let _ = std::fs::remove_file(session_file(dir)); return None; }
+    Some(role)
+}
+
+/// Forgets the remembered sign-in (used on sign-out).
+pub fn clear_session(dir: &Path) { let _ = std::fs::remove_file(session_file(dir)); }
+
+fn check_dev(id: &str, password: &str) -> bool {
+    let (a, b) = (same(&hash_with(devcreds::SALT, id.trim()), devcreds::ID_HASH), same(&hash_with(devcreds::SALT, password), devcreds::PW_HASH));
     configured() && a && b
+}
+fn check_admin(id: &str, password: &str) -> bool {
+    let (a, b) = (same(&hash_with(admincreds::SALT, id.trim()), admincreds::ID_HASH), same(&hash_with(admincreds::SALT, password), admincreds::PW_HASH));
+    admin_configured() && a && b
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Role { Dev, User }
+pub enum Role { Dev, Admin, User }
 
 /// Five wrong tries in a row lock further tries for a minute (developer and user sign-ins share the counter).
 fn locked() -> Result<(), String> {
@@ -50,7 +126,10 @@ fn locked() -> Result<(), String> {
 fn failed() -> String {
     let mut f = FAILS.lock().unwrap();
     f.0 += 1;
-    if f.0 >= MAX_FAILS { f.1 = Some(Instant::now()); }
+    if f.0 >= MAX_FAILS {
+        f.1 = Some(Instant::now());
+        crate::sentinel::trigger("too many wrong sign-ins");
+    }
     "Wrong ID or password.".into()
 }
 
@@ -92,10 +171,12 @@ pub fn user_name(dir: &Path) -> Option<String> { read_user(dir).and_then(|v| v["
 
 pub fn user_exists(dir: &Path) -> bool { read_user(dir).is_some() }
 
-/// First-run account creation: allowed only while there is no user account yet, and never with the developer's ID as the name.
+/// First-run account creation: allowed only while there is no user account yet, and never with the developer's or admin's ID as the name.
 pub fn create_account(dir: &Path, name: &str, password: &str) -> Result<(), String> {
     if user_exists(dir) { return Err("An account already exists on this computer.".into()); }
-    if configured() && same(&hash(name.trim()), ID_HASH) { return Err("That name can't be used.".into()); }
+    let taken = (configured() && same(&hash_with(devcreds::SALT, name.trim()), devcreds::ID_HASH))
+        || (admin_configured() && same(&hash_with(admincreds::SALT, name.trim()), admincreds::ID_HASH));
+    if taken { return Err("That name can't be used.".into()); }
     save_user(dir, name, password)
 }
 
@@ -119,12 +200,17 @@ fn check_user(dir: &Path, name: &str, password: &str) -> bool {
     same(&h, v["hash"].as_str().unwrap_or("")) && same_name
 }
 
-/// One sign-in for both groups: the built-in developer pair, or the user account. The answer never says which group a wrong try was meant for.
+/// One sign-in for all three groups: the built-in developer pair, the built-in admin pair, or the
+/// user account. The answer never says which group a wrong try was meant for.
 pub fn sign_in(dir: &Path, id: &str, password: &str) -> Result<Role, String> {
     locked()?;
-    let dev = configured() && check(id, password);
-    let user = !dev && check_user(dir, id, password);
-    if dev || user { *FAILS.lock().unwrap() = (0, None); return Ok(if dev { Role::Dev } else { Role::User }); }
+    let dev = check_dev(id, password);
+    let admin = !dev && check_admin(id, password);
+    let user = !dev && !admin && check_user(dir, id, password);
+    if dev || admin || user {
+        *FAILS.lock().unwrap() = (0, None);
+        return Ok(if dev { Role::Dev } else if admin { Role::Admin } else { Role::User });
+    }
     Err(failed())
 }
 
@@ -133,12 +219,37 @@ mod tests {
     use super::*;
     #[test]
     fn unconfigured_build_never_unlocks() {
-        if !configured() { assert!(check("a", "b") == false); }
+        if !configured() { assert!(check_dev("a", "b") == false); }
+        if !admin_configured() { assert!(check_admin("a", "b") == false); }
     }
     #[test]
     fn pbkdf2_matches_the_standard_vector() {
         // RFC 7914 test vector: PBKDF2-HMAC-SHA256("passwd", "salt", 1, 32)
         assert_eq!(pbkdf2("passwd", b"salt", 1), "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc");
+    }
+    #[test]
+    fn session_survives_a_restart_but_not_a_new_day() {
+        let dir = std::env::temp_dir().join(format!("wm-session-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        save_user(&dir, "pat@example.com", "first-pass-1").unwrap();
+        assert_eq!(load_session(&dir), None);   // nothing saved yet
+        save_session(&dir, Role::User);
+        assert_eq!(load_session(&dir), Some(Role::User));   // same run, or app reopened the same day
+        // a file edited to claim a different role or day does not pass the check
+        let raw = std::fs::read_to_string(session_file(&dir)).unwrap();
+        let mut bad: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        bad["role"] = serde_json::json!("dev");
+        std::fs::write(session_file(&dir), bad.to_string()).unwrap();
+        assert_eq!(load_session(&dir), None);
+        save_session(&dir, Role::User);
+        let raw = std::fs::read_to_string(session_file(&dir)).unwrap();
+        let mut stale: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        stale["date"] = serde_json::json!("2000-01-01");
+        std::fs::write(session_file(&dir), stale.to_string()).unwrap();
+        assert_eq!(load_session(&dir), None);   // yesterday's (or any other day's) session asks to sign in again
+        clear_session(&dir);
+        assert_eq!(load_session(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn the_user_account_signs_in_and_resets() {
@@ -162,7 +273,7 @@ mod tests {
     #[test]
     fn compares_without_shortcuts() {
         assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
-        assert_eq!(hash("x"), hash("x"));
-        assert_ne!(hash("x"), hash("y"));
+        assert_eq!(hash_with("s", "x"), hash_with("s", "x"));
+        assert_ne!(hash_with("s", "x"), hash_with("s", "y"));
     }
 }

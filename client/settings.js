@@ -40,7 +40,7 @@ const layer = $('settingsLayer');
 function show(name) {
   formFilled = false;                                   // refill the form from saved values on every open
   layer.hidden = false;
-  tab(TABS.includes(name) && !((name === 'music' || name === 'companion') && !(data && data.devMode)) ? name : 'general');
+  tab(TABS.includes(name) && !((name === 'music' || name === 'companion') && !(data && (data.devMode || data.adminMode))) ? name : 'general');
   layer.scrollTop = 0;
   load();
 }
@@ -97,6 +97,17 @@ $('updInstall').onclick = async () => {
   else { m.className = r.cancelled ? 'msg' : 'msg err'; m.textContent = r.cancelled ? '' : r.error; }
 };
 $('swUpdates').onclick = async () => { const r = await api.save({ ...data.config, checkUpdates: data.config.checkUpdates === false }); if (!r.ok) $('updMsg').textContent = r.error; await load(); };
+
+/* ---------- Companion: what she's allowed to show (music, card updates, app updates, chat) ---------- */
+const COMPANION_SWITCHES = [['swMusicEnabled', 'companionMusic'], ['swCardsEnabled', 'companionCards'], ['swUpdatesEnabled', 'companionUpdates'], ['swChatEnabled', 'companionChat']];
+function renderCompanionSwitches() {
+  for (const [id, key] of COMPANION_SWITCHES) $(id).className = 'sw' + (data.config[key] !== false ? ' on' : '');
+}
+for (const [id, key] of COMPANION_SWITCHES) $(id).onclick = async () => {
+  const r = await api.save({ ...data.config, [key]: data.config[key] === false });
+  if (!r.ok) { $('saveMsg').className = 'msg err'; $('saveMsg').textContent = r.error; }
+  await load();
+};
 $('delData').onclick = async () => {
   const m = $('delMsg'); m.className = 'msg'; m.textContent = '';
   const r = await api.deleteData($('delWork').checked);
@@ -109,6 +120,7 @@ $('saveGeneral').onclick = async () => {
   c.youtubeApiKey = data.config.youtubeApiKey || '';   // edited on the Music tab, not here
   c.checkUpdates = data.config.checkUpdates !== false;
   c.autoStartWorkManager = data.config.autoStartWorkManager !== false;   // edited on the Work Manager tab
+  for (const [, key] of COMPANION_SWITCHES) c[key] = data.config[key] !== false;   // edited on the Companion tab
   const r = await api.save(c);
   const m = $('saveMsg');
   if (!r.ok) { m.className = 'msg err'; m.textContent = r.error; return; }
@@ -255,6 +267,46 @@ $('azCheck').onclick = async () => {
     : 'Not signed in.';
 };
 
+/* ---------- States to show / work on: fetch the real list from the board instead of typing it ---------- */
+function csv(v) { return v.split(',').map((s) => s.trim()).filter(Boolean); }
+function drawStateCheck(boxId, inputId, allStates) {
+  const box = $(boxId), picked = new Set(csv($(inputId).value));
+  box.replaceChildren();
+  if (!allStates.length) { box.append(el('div', 'tiny', 'No states found.')); return; }
+  for (const s of allStates) {
+    const row = el('label', 'check');
+    const cb = Object.assign(el('input'), { type: 'checkbox', checked: picked.has(s) });
+    cb.onchange = () => {
+      if (cb.checked) picked.add(s); else picked.delete(s);
+      $(inputId).value = allStates.filter((x) => picked.has(x)).join(', ');
+      wmDirty = true;
+    };
+    row.append(cb, el('span', 't', s));
+    box.append(row);
+  }
+}
+function showStatesManual() {
+  $('d_statesManualRow').hidden = false; $('d_workStatesManualRow').hidden = false; $('d_statesPicker').hidden = true;
+}
+function showStatesPicker(allStates) {
+  $('d_statesManualRow').hidden = true; $('d_workStatesManualRow').hidden = true; $('d_statesPicker').hidden = false;
+  drawStateCheck('d_statesCheck', 'd_states', allStates);
+  drawStateCheck('d_workStatesCheck', 'd_workStates', allStates);
+}
+$('d_statesFetch').onclick = async () => {
+  $('d_statesFetch').disabled = true;
+  $('d_statesMsg').className = 'tiny'; $('d_statesMsg').textContent = 'Fetching states from the board…';
+  const types = csv($('d_workItemTypes').value);
+  const r = await api.workManagerConfig.fetchStates(types.length ? types : undefined);
+  $('d_statesFetch').disabled = false;
+  if (!r.ok) { $('d_statesMsg').className = 'tiny err'; $('d_statesMsg').textContent = r.error; return; }
+  $('d_statesMsg').className = 'tiny ok'; $('d_statesMsg').textContent = `Found ${r.states.length} state(s). Tick the ones to use, or `;
+  const link = el('button', 'ghost small', 'edit manually instead');
+  link.type = 'button'; link.onclick = showStatesManual;
+  $('d_statesMsg').append(link);
+  showStatesPicker(r.states);
+};
+
 /* ---------- Services (one block per repo the Work Manager works in) ---------- */
 let svcRows = [], svcDirty = false;
 function svcChip(r) {
@@ -395,17 +447,18 @@ function renderMusic() {
 
 /* ---------- Sign-in: the built-in developer pair unlocks Developer mode, the user account is the normal view ---------- */
 function renderDev() {
-  const on = !!data.devMode, role = data.role || 'none', ok = data.devConfigured !== false;
+  const on = !!data.devMode, companion = on || !!data.adminMode, role = data.role || 'none', ok = data.devConfigured !== false;
   for (const e of document.querySelectorAll('[data-dev]')) e.hidden = !on;
+  for (const e of document.querySelectorAll('[data-companion]')) e.hidden = !companion;
   $('devForm').hidden = role !== 'none';
   $('acctOut').hidden = role === 'none';
   $('acctTitle').textContent = role === 'none' ? 'Sign in' : 'Signed in';
-  $('acctHelp').textContent = !ok ? 'Sign-in is not set up in this build.' : role === 'none' ? 'Sign in to unlock features.' : role === 'dev' ? 'Extra features are unlocked.' : 'You are signed in.';
+  $('acctHelp').textContent = !ok ? 'Sign-in is not set up in this build.' : role === 'none' ? 'Sign in to unlock features.' : role === 'dev' ? 'Extra features are unlocked.' : role === 'admin' ? 'Music and the Companion are unlocked.' : 'You are signed in.';
   if (role === 'dev' && document.activeElement !== $('usrName') && document.activeElement !== $('usrPw')) {
     $('usrName').value = data.userName || '';
     $('userHelp').textContent = data.userName ? 'The one user on this computer. Change the name or set a new password.' : 'No user yet. Create the one user for this computer.';
   }
-  if (!on && (!$('music').hidden || !$('companion').hidden)) tab('general');
+  if (!companion && (!$('music').hidden || !$('companion').hidden)) tab('general');
 }
 const devMsg = (t, c = 'ok') => { $('devMsg').className = 'msg ' + c; $('devMsg').textContent = t; };
 async function signIn() {
@@ -486,7 +539,7 @@ async function load() {
   try { data = await api.get(); } catch { return; }
   if (!data) return;
   if (!formFilled) fillGeneral();
-  renderPrefs(); renderUpdate(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderGraph(); renderMusic(); renderDev();
+  renderPrefs(); renderUpdate(); renderCompanionSwitches(); renderWorkManagerConfig(); renderWorkManager(); renderServices(); renderGraph(); renderMusic(); renderDev();
 }
 api.onChange(load);
 setInterval(load, 4000);   // Work Manager state lives in files; music and prefs also push changes (load() does nothing while the layer is closed)

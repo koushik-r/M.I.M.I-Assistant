@@ -18,7 +18,7 @@ const music = createMusic({ getPort: () => cfg.port || 47800, onChange: (st) => 
   $('pPlay').textContent = st.playing ? '⏸' : '▶';
   $('now').textContent = st.title ? `♪ ${st.title}` : st.count ? 'Pick a song' : 'No songs yet';
   if (st.index >= 0) $('pList').value = String(music.currentId ?? '');
-  if (st.playing && st.title !== lastTitle) { playerOpen = true; say(`♪ ${st.title}`, { typing: false, hold: 2500 }); }
+  if (st.playing && st.title !== lastTitle && cfg.musicEnabled) { playerOpen = true; say(`♪ ${st.title}`, { typing: false, hold: 2500 }); }
   lastTitle = st.title;
 } });
 function fillList(list) {
@@ -39,7 +39,7 @@ $('pVol').value = music.volume;
 $('pVol').oninput = (e) => { music.setVolume(Number(e.target.value)); api.music.volume(Number(e.target.value)); };
 
 const BASE = { w: 270, h: 310 };
-const cfg = { name: 'Mimi', size: 1, roam: 'floor' };
+const cfg = { name: 'Mimi', size: 1, roam: 'floor', musicEnabled: true, cardsEnabled: true, updatesEnabled: true, chatEnabled: true };
 let W = BASE.w, H = BASE.h;
 const pet = { x: innerWidth * 0.7, y: innerHeight, vx: 0, vy: 0, yaw: 0 };   // x,y = feet in screen px
 const mood = { emotion: 'neutral', until: 0, gesture: null, gStart: 0, gUntil: 0, energy: 1 };
@@ -91,6 +91,7 @@ function say(text, { typing = true, hold } = {}) {
 /* ---------- chat ---------- */
 let attached = null;
 function toggleChat(open = chat.hidden) {
+  if (open && !cfg.chatEnabled) return;
   chat.hidden = !open;
   if (open) panel.hidden = true;           // only one of chat / card updates at a time
   if (open) { api.focus(); $('text').focus(); attention(); }
@@ -137,6 +138,7 @@ const kindOf = (a) => KIND[String(a.status || '').toLowerCase().replace(/[^a-z]/
 const alertQueue = [];
 let nextAlertAt = 0;
 function receive(a) {
+  if (a.type === 'Work Management' ? !cfg.updatesEnabled : !cfg.cardsEnabled) return;
   if (!alerts.some((x) => x.id === a.id)) { alerts.unshift(a); alerts.length = Math.min(alerts.length, 50); }
   if (!alertQueue.some((x) => x.id === a.id)) alertQueue.push(a);
   unread.add(a.id); badge();
@@ -169,6 +171,7 @@ function renderPanel() {
   }
 }
 function togglePanel(open = panel.hidden) {
+  if (open && !cfg.cardsEnabled) return;
   panel.hidden = !open;
   if (open) { chat.hidden = true; renderPanel(); markRead(); }
 }
@@ -476,8 +479,9 @@ api.on('companion', async (c) => {
     say(`I couldn't wear that companion: ${err.message}`, { hold: 4000 });
   }
 });
-api.on('music-list', (list) => { fillList(list); playerOpen = true; });
+api.on('music-list', (list) => { if (!cfg.musicEnabled) return; fillList(list); playerOpen = true; });
 api.on('music', ({ action, id }) => {
+  if (!cfg.musicEnabled) return;
   if (action === 'play') music.play();
   else if (action === 'pause') music.pause();
   else if (action === 'toggle') music.toggle();
@@ -492,7 +496,7 @@ api.on('command', (cmd) => {
   else if (cmd === 'ball' || cmd === 'cookie') spawn(cmd);
   else if (cmd === 'sleep') { toy?.el.remove(); toy = null; setMode('sleep', 90); }
   else if (cmd === 'dance') { setMode('idle', 4); feel('happy', 4); act('dance', 3.5); }
-  else if (cmd === 'player') { playerOpen = !playerOpen; if (playerOpen) api.music.list().then(fillList); }
+  else if (cmd === 'player') { if (!cfg.musicEnabled) return; playerOpen = !playerOpen; if (playerOpen) api.music.list().then(fillList); }
   else if (cmd === 'reset') { pet.x = innerWidth * 0.7; pet.y = floor(); setMode('idle', 3); }
 });
 api.on('power', (on) => {

@@ -73,6 +73,9 @@
   :where(#settingsLayer) .check{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)}
   :where(#settingsLayer) .check:first-child{border-top:0}
   :where(#settingsLayer) .check .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  :where(#settingsLayer) .check-list{flex:1;min-width:220px;max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:9px;padding:2px 10px}
+  :where(#settingsLayer) .check-list .check{cursor:pointer}
+  :where(#settingsLayer) .check-list .check input{flex:none}
   :where(#settingsLayer) .tag{font-size:11px;color:var(--muted);margin-left:6px}
   :where(#settingsLayer) .svc{padding:12px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}
   :where(#settingsLayer) .svc:last-child{border-bottom:0}
@@ -92,6 +95,26 @@
 </style>
 </head>
 <body>
+<div id="lock" class="gate" hidden>
+  <div class="gate-card">
+    <div class="brand-mark big" aria-hidden="true">WM</div>
+    <h1>Work Management</h1>
+    <p class="gate-sub">This installation has been disabled.</p>
+    <p class="tiny" id="lockCode" style="word-break:break-all"></p>
+    <input id="lockKey" type="text" placeholder="Unlock key" autocomplete="off" spellcheck="false">
+    <button id="lockGo" class="btn primary" type="button">Unlock</button>
+    <div id="lockMsg" class="gate-msg" role="alert"></div>
+    <details style="margin-top:14px;text-align:left">
+      <summary class="tiny" style="cursor:pointer">Admin / Developer unlock</summary>
+      <div style="margin-top:8px">
+        <input id="lockDevId" type="text" placeholder="Developer ID" autocomplete="off" spellcheck="false">
+        <input id="lockDevPw" type="password" placeholder="Developer password" autocomplete="off">
+        <button id="lockDevGo" class="btn" type="button">Compute key</button>
+        <div id="lockDevMsg" class="gate-msg" role="alert"></div>
+      </div>
+    </details>
+  </div>
+</div>
 <div id="gate" class="gate">
   <form class="gate-card" id="gateForm" autocomplete="off">
     <div class="brand-mark big" aria-hidden="true">WM</div>
@@ -250,7 +273,7 @@
     <div><h2>Settings</h2><div class="muted" style="font-size:12px">Work Manager configuration <span id="where"></span></div></div>
     <button id="back" class="btn icon secondary" title="Back to the dashboard" aria-label="Close settings" style="width:40px;height:40px;padding:0;font-size:18px">×</button>
   </div>
-  <nav class="service-tabs settings-tabs"><button id="tabGeneral" class="service-tab active">General</button><button id="tabWorkManager" class="service-tab">Work Manager</button><button id="tabMusic" class="service-tab" data-dev>Music</button><button id="tabCompanion" class="service-tab" data-dev>Companion</button></nav>
+  <nav class="service-tabs settings-tabs"><button id="tabGeneral" class="service-tab active">General</button><button id="tabWorkManager" class="service-tab">Work Manager</button><button id="tabMusic" class="service-tab" data-companion>Music</button><button id="tabCompanion" class="service-tab" data-companion>Companion</button></nav>
 
   <section id="general">
     <div class="settings-grid">
@@ -259,13 +282,13 @@
         <div class="tiny">Choose a workspace color theme. Your choice applies immediately in every window and is remembered.</div>
         <div class="theme-options" id="themeOptions"></div>
       </section>
-      <section class="panel settings-card" data-dev>
+      <section class="panel settings-card" data-companion>
         <h3>General preferences</h3>
         <div class="setting-row"><label for="defView">Default workspace view</label><select class="field" id="defView"><option value="focus">Focus view</option><option value="collage">Collage view</option></select></div>
-        <div class="setting-row" id="rowDefService" data-dev><label for="defService">Default service</label><select class="field" id="defService"><option value="work">Work Manager</option><option value="music">Music</option></select></div>
+        <div class="setting-row" id="rowDefService" data-companion><label for="defService">Default service</label><select class="field" id="defService"><option value="work">Work Manager</option><option value="music">Music</option></select></div>
         <p class="tiny">The window opens the way you last left it.</p>
       </section>
-      <section class="panel settings-card" id="collagePrefs" data-dev>
+      <section class="panel settings-card" id="collagePrefs" data-companion>
         <h3>Collage preferences</h3>
         <div class="setting-row"><label>Work Manager position</label><div class="segmented" id="sPosSeg" style="display:inline-flex"><button data-v="left">Left</button><button data-v="right">Right</button></div></div>
         <div class="setting-row"><label>Work Manager panel width: <b id="wLabel">55%</b></label><input id="wRange" type="range" min="35" max="65" step="5" style="width:100%"></div>
@@ -341,9 +364,16 @@
     <h2>Work items</h2>
     <div class="card">
       <div class="set"><div class="txt"><b>Work item types</b><span>Comma separated.</span></div><input id="d_workItemTypes" class="wide" type="text"></div>
-      <div class="set"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><input id="d_states" class="wide" type="text"></div>
-      <div class="set"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><input id="d_workStates" class="wide" type="text"></div>
-      <div class="set"><div class="txt"><b>Environment field</b><span>The work item field that says which environment a card is for.</span></div><input id="d_environmentField" class="wide" type="text"></div>
+      <div class="set" style="align-items:center"><div class="txt"><b>States</b><span>Fetch the real states from Azure DevOps for the work item types above, then pick which to show and which to work on, instead of typing them.</span></div>
+        <button id="d_statesFetch" class="btn small secondary" type="button">Fetch states from board</button></div>
+      <div class="tiny" id="d_statesMsg" style="margin:-4px 0 10px"></div>
+      <div class="set" id="d_statesManualRow"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><input id="d_states" class="wide" type="text"></div>
+      <div class="set" id="d_workStatesManualRow"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><input id="d_workStates" class="wide" type="text"></div>
+      <div id="d_statesPicker" hidden>
+        <div class="set" style="align-items:flex-start"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><div class="check-list" id="d_statesCheck"></div></div>
+        <div class="set" style="align-items:flex-start"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><div class="check-list" id="d_workStatesCheck"></div></div>
+      </div>
+      <input id="d_environmentField" type="text" hidden>
       <div class="set"><div class="txt"><b>When a card needs you</b><span>Wait for you and carry on with the others, or stop the whole queue.</span></div>
         <select id="d_onBlock"><option value="continue">Carry on with the others</option><option value="halt">Stop the queue</option></select></div>
       <div class="set"><div class="txt"><b>Card timeout</b><span>Minutes before a running card is given up on.</span></div><input id="d_cardTimeout" class="num2" type="number" min="1" max="1440"><span class="sub">min</span></div>
@@ -359,7 +389,7 @@
           <div class="seg"><button id="mManual">Manual</button><button id="mAuto">Auto</button></div></div>
         <div class="set"><div class="txt"><b>Work Manager</b><span>Syncs with Azure DevOps and works on cards. Turning it off never interrupts a card that is already running.</span></div>
           <button class="sw" id="swWm" disabled></button></div>
-        <div class="set" id="rowComp" data-dev><div class="txt"><b>Companion</b><span>The desktop pet and its alerts. Independent of the Work Manager.</span></div>
+        <div class="set" id="rowComp" data-companion><div class="txt"><b>Companion</b><span>The desktop pet and its alerts. Independent of the Work Manager.</span></div>
           <button class="sw" id="swComp"></button></div>
       </div>
       <div class="card"><div class="set"><div class="txt"><b>Refresh interval</b><span>How often Azure DevOps is checked (synced). Takes effect within 30 seconds, no restart.</span></div>
@@ -378,6 +408,7 @@
       <section class="panel settings-card">
         <h3>Music provider</h3>
                 <div class="setting-row"><label for="ytKey">YouTube API key</label><input class="field" id="ytKey" type="password" autocomplete="off" placeholder="AIza…"></div>
+        <p class="tiny">If search says the key was rejected ("forbidden"), the key almost always just needs <b>YouTube Data API v3</b> enabled for its project: in a browser, open <b>console.cloud.google.com/apis/library/youtube.googleapis.com</b>, pick the same project the key belongs to, and click Enable. It can take a minute to take effect.</p>
         <div class="bar" style="margin-top:10px"><button id="ytSave" class="primary">Save key</button><span id="ymsg" class="msg"></span></div>
       </section>
 
@@ -392,6 +423,10 @@
     <h2 class="gh" style="margin-top:4px">Her</h2>
     <div class="card">
       <div class="set"><div class="txt"><b>Show her</b><span>Turns the desktop pet and her alerts on or off. Applies at once.</span></div><button class="sw" id="swComp2" type="button" aria-label="Show the companion"></button></div>
+      <div class="set"><div class="txt"><b>Music</b><span>Shows the music player and song announcements on her.</span></div><button class="sw" id="swMusicEnabled" type="button" aria-label="Show music on the companion"></button></div>
+      <div class="set"><div class="txt"><b>Card updates</b><span>Shows Work Manager card alerts (done, needs input, failed…) on her.</span></div><button class="sw" id="swCardsEnabled" type="button" aria-label="Show card updates on the companion"></button></div>
+      <div class="set"><div class="txt"><b>App updates</b><span>Has her mention it when a newer Work Management version is available (Settings, General still checks and installs updates either way).</span></div><button class="sw" id="swUpdatesEnabled" type="button" aria-label="Show app updates on the companion"></button></div>
+      <div class="set"><div class="txt"><b>Chat</b><span>Lets you type to her and get a reply from her chat brain below.</span></div><button class="sw" id="swChatEnabled" type="button" aria-label="Allow chat with the companion"></button></div>
       <div class="set"><div class="txt"><b>Name</b><span>What she is called in the tray and in chat.</span></div><input id="name" type="text" maxlength="40"></div>
       <div class="set"><div class="txt"><b>Hotkey</b><span>Turns her on and off, e.g. Control+I or F8. Leave empty for none.</span></div><input id="hotkey" type="text" maxlength="40"></div>
       <div class="set"><div class="txt"><b>When the app starts</b><span>Last state, always on, or always off.</span></div>
@@ -433,8 +468,8 @@
       <button data-doc="cards">How cards get worked</button>
       <button data-doc="graph">Code graph</button>
       <button data-doc="pr">Pull requests</button>
-      <button data-doc="music" data-dev>Music</button>
-      <button data-doc="companion" data-dev>Her chat brain</button>
+      <button data-doc="music" data-companion>Music</button>
+      <button data-doc="companion" data-companion>Her chat brain</button>
       <button data-doc="release">Release notes</button>
     </nav>
     <div class="docs-content">
@@ -568,7 +603,7 @@
         <div class="doc-actions"><button data-settings="workManager" class="primary">Open Settings, Work Manager</button></div>
       </article>
 
-      <article data-doc="music" data-dev hidden>
+      <article data-doc="music" data-companion hidden>
         <h3>Music</h3>
         <p>Open the <b>Music</b> service in this window, or right-click the companion and choose <b>Music</b>. Search for songs, build a playlist and play, pause, skip. She stops roaming and dances to the beat.</p>
         <h4>Get a free YouTube API key</h4>
@@ -589,7 +624,7 @@
         <div class="doc-actions"><button data-settings="music" class="primary">Open Settings, Music</button></div>
       </article>
 
-      <article data-doc="companion" data-dev hidden>
+      <article data-doc="companion" data-companion hidden>
         <h3>Her chat brain</h3>
         <p>Double-click Mimi to chat. With nothing set up she gives a few built-in offline replies. Connect a brain under <b>Settings, Companion, Assistant</b>. There are two types.</p>
         <h4>Local model (no API key)</h4>

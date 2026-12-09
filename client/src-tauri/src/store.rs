@@ -9,10 +9,11 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: PathBuf) -> Store {
-        let mut state = match json!({ "on": true, "size": 1, "roam": "floor", "unread": [], "nextId": 1 }) { Value::Object(m) => m, _ => Map::new() };
+        let mut state = match json!({ "on": false, "size": 1, "roam": "floor", "unread": [], "nextId": 1 }) { Value::Object(m) => m, _ => Map::new() };
         if let Ok(Value::Object(m)) = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or(()) {
             for (k, v) in m { state.insert(k, v); }
         }
+        state.insert("on".into(), json!(false));   // the companion overlay never reopens on its own at app start; it must be turned on again this run
         Store { path, state }
     }
 
@@ -22,7 +23,7 @@ impl Store {
         if fs::write(&tmp, Value::Object(self.state.clone()).to_string()).is_ok() { let _ = fs::rename(&tmp, &self.path); }
     }
 
-    pub fn on(&self) -> bool { self.state.get("on").and_then(Value::as_bool).unwrap_or(true) }
+    pub fn on(&self) -> bool { self.state.get("on").and_then(Value::as_bool).unwrap_or(false) }
     pub fn str(&self, key: &str) -> Option<&str> { self.state.get(key).and_then(Value::as_str) }
     pub fn num(&self, key: &str) -> Option<f64> { self.state.get(key).and_then(Value::as_f64) }
 

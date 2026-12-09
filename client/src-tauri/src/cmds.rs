@@ -3,7 +3,7 @@ use crate::music::Track;
 use crate::wm;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::menu::ContextMenu;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -14,45 +14,51 @@ use tauri_plugin_opener::OpenerExt;
 type C<'a> = State<'a, Arc<Ctx>>;
 
 fn is_main(w: &WebviewWindow) -> bool { w.label() == "main" }
-fn is_status_raw(w: &WebviewWindow) -> bool { w.label() == "status" }
+fn is_status_raw(w: &WebviewWindow) -> bool { w.label() == "status" && !crate::sentinel::locked() }
 /// The Work Manager window, and someone is signed in: nothing but the sign-in itself works before that.
 fn is_status(w: &WebviewWindow) -> bool { is_status_raw(w) && crate::unlock::signed_in() }
 fn is_settings(w: &WebviewWindow) -> bool { is_status(w) }          // Settings is a layer inside that window, not a window of its own
 const NOPE: &str = "not allowed";
 
-pub fn open_status(ctx: &Arc<Ctx>) {
-    if let Some(w) = ctx.app.get_webview_window("status") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); return; }
-    let ctx = ctx.clone();
-    tauri::async_runtime::spawn(async move {   // windows are built off the main thread (building them in a menu handler can deadlock)
-        let _ = WebviewWindowBuilder::new(&ctx.app, "status", WebviewUrl::App("status.html".into()))
-            .title("Work Management").inner_size(1360.0, 860.0).min_inner_size(880.0, 600.0).center()
-            .background_color(ctx.theme_color()).build();
-        ctx.paint_windows();   // gives the window the logo in the theme's colours
-    });
-}
+/// Serializes window creation: `open_status` and `open_settings` can both decide "no status window
+/// yet, let's build one" in the same instant (e.g. two single-instance relaunches close together),
+/// and without this they would each build a window under the same label, leaving a stray duplicate.
+static STATUS_BUILD: Mutex<()> = Mutex::new(());
 
-/// Open Settings: a layer inside the Work Manager window, which is opened first if it isn't already.
-/// `tab` is always one of three fixed words (see `tab_ok`), so it is safe to splice into a script.
-pub fn open_settings(ctx: &Arc<Ctx>, tab: Option<&str>) {
-    let tab = match tab { Some("music" | "companion") if !ctx.dev_mode() => "general", t => t.unwrap_or("general") }.to_string();
+fn show_status_window(ctx: &Arc<Ctx>, tab: Option<String>) {
     if let Some(w) = ctx.app.get_webview_window("status") {
-        let _ = ctx.app.emit_to("status", "settings-open", &tab);
+        if let Some(t) = &tab { let _ = ctx.app.emit_to("status", "settings-open", t); }
         let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus();
         return;
     }
     let ctx = ctx.clone();
     tauri::async_runtime::spawn(async move {   // windows are built off the main thread (building them in a menu handler can deadlock)
-        let _ = WebviewWindowBuilder::new(&ctx.app, "status", WebviewUrl::App("status.html".into()))
+        let _guard = STATUS_BUILD.lock().unwrap();
+        if let Some(w) = ctx.app.get_webview_window("status") {   // someone else built it while we waited for the lock
+            if let Some(t) = &tab { let _ = ctx.app.emit_to("status", "settings-open", t); }
+            let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus();
+            return;
+        }
+        let mut b = WebviewWindowBuilder::new(&ctx.app, "status", WebviewUrl::App("status.html".into()))
             .title("Work Management").inner_size(1360.0, 860.0).min_inner_size(880.0, 600.0).center()
-            .background_color(ctx.theme_color())
-            .initialization_script(format!("history.replaceState(null,'','?settings={tab}')"))   // the page opens straight into Settings
-            .build();
-        ctx.paint_windows();
+            .background_color(ctx.theme_color());
+        if let Some(t) = &tab { b = b.initialization_script(format!("history.replaceState(null,'','?settings={t}')")); }   // opens straight into Settings
+        let _ = b.build();
+        ctx.paint_windows();   // gives the window the logo in the theme's colours
     });
 }
 
+pub fn open_status(ctx: &Arc<Ctx>) { show_status_window(ctx, None); }
+
+/// Open Settings: a layer inside the Work Manager window, which is opened first if it isn't already.
+/// `tab` is always one of three fixed words (see `tab_ok`), so it is safe to splice into a script.
+pub fn open_settings(ctx: &Arc<Ctx>, tab: Option<&str>) {
+    let tab = match tab { Some("music" | "companion") if !ctx.has_companion() => "general", t => t.unwrap_or("general") }.to_string();
+    show_status_window(ctx, Some(tab));
+}
+
 pub fn show_music(ctx: &Arc<Ctx>) {   // the Music service lives in the Work Manager window
-    if !ctx.dev_mode() { return; }
+    if !ctx.has_companion() { return; }
     let _ = ctx.app.emit_to("status", "settings-close", ());
     open_status(ctx);
     if ctx.ui_prefs()["view"] != "collage" { ctx.set_pref("service", json!("music")); }
@@ -235,8 +241,8 @@ pub fn ui_set(w: WebviewWindow, ctx: C, key: String, value: Value) -> bool {
     if !is_status(&w) { return false; }
     let ok = match key.as_str() {
         "theme" => value.as_str().map_or(false, |v| crate::ctx::THEMES.contains(&v)),
-        "view" => matches!(value.as_str(), Some("focus")) || (ctx.dev_mode() && value.as_str() == Some("collage")),
-        "service" => matches!(value.as_str(), Some("work")) || (ctx.dev_mode() && value.as_str() == Some("music")),
+        "view" => matches!(value.as_str(), Some("focus")) || (ctx.has_companion() && value.as_str() == Some("collage")),
+        "service" => matches!(value.as_str(), Some("work")) || (ctx.has_companion() && value.as_str() == Some("music")),
         "position" => matches!(value.as_str(), Some("left" | "right")),
         "workWidth" => value.as_f64().map_or(false, |v| v.fract() == 0.0 && (35.0..=65.0).contains(&v) && v % 5.0 == 0.0),
         _ => false,
@@ -299,6 +305,24 @@ pub fn wm_save(w: WebviewWindow, ctx: C, values: Value) -> Value {
     json!({ "ok": true, "changed": before != ctx.wm_config.read().to_string(), "restartApp": events_path(&ctx, &configured) != ctx.events_file })
 }
 
+/// Fetches every state Azure DevOps has for the work item types given (or the saved ones, if none
+/// are given yet -- used right after typing work item types but before saving them).
+#[tauri::command]
+pub async fn wm_states_fetch(w: WebviewWindow, ctx: C<'_>, types: Option<Vec<String>>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let cfg = ctx.wm_config.read();
+    let org = cfg["orgUrl"].as_str().unwrap_or("").to_string();
+    let project = cfg["project"].as_str().unwrap_or("").to_string();
+    let auth = cfg["auth"].as_str().unwrap_or("pat").to_string();
+    let types = types.filter(|t| !t.is_empty()).unwrap_or_else(|| {
+        cfg["workItemTypes"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
+    });
+    let pat = ctx.wm.current_pat();
+    let r = tauri::async_runtime::spawn_blocking(move || wm::fetch_states(&org, &project, &auth, pat.as_deref(), &types))
+        .await.map_err(|e| e.to_string())?;
+    Ok(match r { Ok(states) => json!({ "ok": true, "states": states }), Err(e) => json!({ "ok": false, "error": e }) })
+}
+
 #[tauri::command]
 pub async fn wm_pat(w: WebviewWindow, ctx: C<'_>, token: Option<String>) -> Result<Value, String> {
     if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
@@ -346,7 +370,7 @@ pub async fn settings_get(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String>
         "wmRun": { "program": ctx.runner.program_label(), "running": ctx.runner.running(&ctx.wm_config.data_dir()) },
         "wmConfig": { "values": ctx.wm_config.read(), "missing": ctx.wm_config.missing(ctx.wm.cached_pat_set()), "patSet": ctx.wm.cached_pat_set() == Some(true),
             "file": ctx.wm_config.file.to_string_lossy(), "dataDir": ctx.wm_config.data_dir().to_string_lossy(), "eventsFile": ctx.events_file },
-        "devMode": ctx.dev_mode(), "role": ctx.role(), "devConfigured": crate::unlock::configured(),
+        "devMode": ctx.dev_mode(), "adminMode": ctx.is_admin(), "role": ctx.role(), "devConfigured": crate::unlock::configured(),
         "update": { "current": crate::update::CURRENT, "available": ctx.update.lock().unwrap().clone() },
         "services": { "linked": true, "file": svc_file.to_string_lossy(), "note": d["servicesNote"], "rows": ctx.wm.service_rows(&svc_file) },
     }))
@@ -407,7 +431,7 @@ const WORK_FILES: [&str; 14] = ["summary.txt", "queue_state.json", "loop_state.j
 /// The native confirmation is asked here, so a page cannot skip it.
 #[tauri::command]
 pub async fn app_data_delete(w: WebviewWindow, ctx: C<'_>, work_data: bool) -> Result<Value, String> {
-    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    if !is_settings(&w) || !ctx.dev_mode() { return Ok(json!({ "ok": false, "error": NOPE })); }
     let dir = crate::user_dir();
     if !matches!(dir.file_name().and_then(|n| n.to_str()), Some("Mimi" | "WorkManagement")) { return Ok(json!({ "ok": false, "error": "Unexpected data folder; nothing was deleted." })); }
     let data = ctx.wm_config.data_dir();
@@ -444,7 +468,9 @@ pub fn look_for_update(ctx: &Ctx, tell: bool) -> Result<Option<Value>, String> {
         let seen = ctx.store.lock().unwrap().str("updateTold").map(str::to_string);
         if seen.as_deref() != Some(v.as_str()) {
             ctx.store.lock().unwrap().set("updateTold", json!(v));
-            ctx.on_alert(json!({ "status": "Update", "type": "Work Management", "summary": format!("Version {v} is available. Open Settings, General to install it.") }));
+            if ctx.config.lock().unwrap().companion_updates {
+                ctx.on_alert(json!({ "status": "Update", "type": "Work Management", "summary": format!("Version {v} is available. Open Settings, General to install it.") }));
+            }
         }
     }
     Ok(found)
@@ -476,19 +502,19 @@ pub async fn update_install(w: WebviewWindow, ctx: C<'_>) -> Result<Value, Strin
 
 #[tauri::command]
 pub fn music_get(w: WebviewWindow, ctx: C) -> Value {
-    if !is_status(&w) || !ctx.dev_mode() { return Value::Null; }
+    if !is_status(&w) || !ctx.has_companion() { return Value::Null; }
     let key_set = !ctx.config.lock().unwrap().youtube_api_key.is_empty() || !youtube_env_key().is_empty();
     let volume = ctx.store.lock().unwrap().num("volume").unwrap_or(0.7);
     json!({ "tracks": ctx.music.tracks(), "state": ctx.music_state.lock().unwrap().clone(), "volume": volume, "youtubeSet": key_set })
 }
 #[tauri::command]
-pub fn music_setvolume(w: WebviewWindow, ctx: C, v: Value) { if is_status(&w) && ctx.dev_mode() { if let Some(v) = volume_ok(&v) { ctx.set_pref("volume", json!(v)); } } }
+pub fn music_setvolume(w: WebviewWindow, ctx: C, v: Value) { if is_status(&w) && ctx.has_companion() { if let Some(v) = volume_ok(&v) { ctx.set_pref("volume", json!(v)); } } }
 #[tauri::command]
-pub fn music_languages(w: WebviewWindow, ctx: C) -> Value { if is_status(&w) && ctx.dev_mode() { crate::music::Music::languages() } else { json!([]) } }
+pub fn music_languages(w: WebviewWindow, ctx: C) -> Value { if is_status(&w) && ctx.has_companion() { crate::music::Music::languages() } else { json!([]) } }
 
 #[tauri::command]
 pub async fn music_search(w: WebviewWindow, ctx: C<'_>, source: String, query: String, language: Option<String>) -> Result<Value, String> {
-    if !is_status(&w) || !ctx.dev_mode() { return Ok(json!({ "ok": false, "error": NOPE })); }
+    if !is_status(&w) || !ctx.has_companion() { return Ok(json!({ "ok": false, "error": NOPE })); }
     let key = { let k = ctx.config.lock().unwrap().youtube_api_key.clone(); if k.is_empty() { youtube_env_key() } else { k } };
     let r = ctx.music.search(&source, &query, language.as_deref().unwrap_or(""), &key);
     Ok(match r {
@@ -499,7 +525,7 @@ pub async fn music_search(w: WebviewWindow, ctx: C<'_>, source: String, query: S
 
 #[tauri::command]
 pub fn music_add(w: WebviewWindow, ctx: C, rid: String, play: Option<bool>) -> Value {
-    if !is_status(&w) || !ctx.dev_mode() { return json!({ "ok": false, "error": NOPE }); }
+    if !is_status(&w) || !ctx.has_companion() { return json!({ "ok": false, "error": NOPE }); }
     let Some(t): Option<Track> = ctx.music.recall(&rid) else { return json!({ "ok": false, "error": "That result expired. Search again." }) };
     match ctx.music.add(&t) {
         Ok(id) => {
@@ -511,13 +537,13 @@ pub fn music_add(w: WebviewWindow, ctx: C, rid: String, play: Option<bool>) -> V
     }
 }
 #[tauri::command]
-pub fn music_remove(w: WebviewWindow, ctx: C, id: Value) { if is_status(&w) && ctx.dev_mode() { if let Some(i) = id.as_i64().or_else(|| id.as_f64().map(|f| f as i64)) { ctx.music.remove(i); ctx.send_music_list(); } } }
+pub fn music_remove(w: WebviewWindow, ctx: C, id: Value) { if is_status(&w) && ctx.has_companion() { if let Some(i) = id.as_i64().or_else(|| id.as_f64().map(|f| f as i64)) { ctx.music.remove(i); ctx.send_music_list(); } } }
 #[tauri::command]
-pub fn music_clear(w: WebviewWindow, ctx: C) { if is_status(&w) && ctx.dev_mode() { ctx.music.clear(); ctx.send_music_list(); } }
+pub fn music_clear(w: WebviewWindow, ctx: C) { if is_status(&w) && ctx.has_companion() { ctx.music.clear(); ctx.send_music_list(); } }
 #[tauri::command]
-pub fn music_play(w: WebviewWindow, ctx: C, id: Value) { if is_status(&w) && ctx.dev_mode() { if let Some(i) = id.as_i64().or_else(|| id.as_f64().map(|f| f as i64)) { ctx.music_command("play-id", Some(i)); } } }
+pub fn music_play(w: WebviewWindow, ctx: C, id: Value) { if is_status(&w) && ctx.has_companion() { if let Some(i) = id.as_i64().or_else(|| id.as_f64().map(|f| f as i64)) { ctx.music_command("play-id", Some(i)); } } }
 #[tauri::command]
-pub fn music_cmd(w: WebviewWindow, ctx: C, action: String) { if is_status(&w) && ctx.dev_mode() && ["toggle", "prev", "next"].contains(&action.as_str()) { ctx.music_command(&action, None); } }
+pub fn music_cmd(w: WebviewWindow, ctx: C, action: String) { if is_status(&w) && ctx.has_companion() && ["toggle", "prev", "next"].contains(&action.as_str()) { ctx.music_command(&action, None); } }
 
 const SIGN_IN_NEEDS_DEV: &str = "Only the developer can do that.";
 
@@ -532,15 +558,20 @@ fn session_json(ctx: &Ctx) -> Value {
 #[tauri::command]
 pub fn session_get(w: WebviewWindow, ctx: C) -> Value { if is_status_raw(&w) { session_json(&ctx) } else { Value::Null } }
 
-/// One sign-in for both groups. The check happens here, never in the page.
+/// One sign-in for all three groups. The check happens here, never in the page.
 #[tauri::command]
 pub fn sign_in(w: WebviewWindow, ctx: C, id: String, password: String) -> Value {
     if !is_status_raw(&w) { return json!({ "ok": false, "error": NOPE }); }
-    match crate::unlock::sign_in(&crate::user_dir(), &id, &password) {
-        Ok(crate::unlock::Role::Dev) => { ctx.set_user_in(false); ctx.set_dev_mode(true); }
-        Ok(crate::unlock::Role::User) => { ctx.set_dev_mode(false); ctx.set_user_in(true); }
+    let role = match crate::unlock::sign_in(&crate::user_dir(), &id, &password) {
+        Ok(role) => role,
         Err(e) => return json!({ "ok": false, "error": e }),
+    };
+    match role {
+        crate::unlock::Role::Dev => { ctx.set_user_in(false); ctx.set_admin_mode(false); ctx.set_dev_mode(true); }
+        crate::unlock::Role::Admin => { ctx.set_user_in(false); ctx.set_dev_mode(false); ctx.set_admin_mode(true); }
+        crate::unlock::Role::User => { ctx.set_dev_mode(false); ctx.set_admin_mode(false); ctx.set_user_in(true); }
     }
+    crate::unlock::save_session(&crate::user_dir(), role);
     json!({ "ok": true, "session": session_json(&ctx) })
 }
 
@@ -550,13 +581,15 @@ pub fn create_account(w: WebviewWindow, ctx: C, name: String, password: String) 
     if !is_status_raw(&w) || crate::unlock::signed_in() { return json!({ "ok": false, "error": NOPE }); }
     if let Err(e) = crate::unlock::create_account(&crate::user_dir(), &name, &password) { return json!({ "ok": false, "error": e }); }
     ctx.set_user_in(true);
+    crate::unlock::save_session(&crate::user_dir(), crate::unlock::Role::User);
     json!({ "ok": true, "session": session_json(&ctx) })
 }
 
 #[tauri::command]
 pub fn sign_out(w: WebviewWindow, ctx: C) -> Value {
     if !is_status(&w) { return json!({ "ok": false, "error": NOPE }); }
-    ctx.set_dev_mode(false); ctx.set_user_in(false);
+    ctx.set_dev_mode(false); ctx.set_admin_mode(false); ctx.set_user_in(false);
+    crate::unlock::clear_session(&crate::user_dir());
     json!({ "ok": true, "session": session_json(&ctx) })
 }
 
@@ -567,6 +600,40 @@ pub fn user_save(w: WebviewWindow, ctx: C, name: String, password: String) -> Va
     match crate::unlock::save_user(&crate::user_dir(), &name, &password) {
         Ok(()) => json!({ "ok": true, "session": session_json(&ctx) }),
         Err(e) => json!({ "ok": false, "error": e }),
+    }
+}
+
+/* ===================== the self-lock screen: shown instead of everything else while locked ===================== */
+
+/// Reachable even while locked (and even signed out): what the lock screen needs to draw itself.
+#[tauri::command]
+pub fn lock_status(w: WebviewWindow) -> Value {
+    if w.label() != "status" { return Value::Null; }
+    match crate::sentinel::status() {
+        Some((reason, code)) => json!({ "locked": true, "reason": reason, "code": code }),
+        None => json!({ "locked": false }),
+    }
+}
+
+/// The key the person was given unlocks only the one machine it was computed for.
+#[tauri::command]
+pub fn lock_unlock(w: WebviewWindow, key: String) -> Value {
+    if w.label() != "status" { return json!({ "ok": false, "error": NOPE }); }
+    match crate::sentinel::try_unlock(&key) {
+        Ok(()) => json!({ "ok": true }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    }
+}
+
+/// Developer or Admin bypass: the ID and password are checked again here (a session isn't possible
+/// while locked), and only then is this machine's unlock key computed and handed back.
+#[tauri::command]
+pub fn lock_dev_generate(w: WebviewWindow, id: String, password: String) -> Value {
+    if w.label() != "status" { return json!({ "ok": false, "error": NOPE }); }
+    if !crate::unlock::verify_privileged(&id, &password) { return json!({ "ok": false, "error": "Wrong ID or password." }); }
+    match crate::sentinel::dev_unlock_key() {
+        Some(key) => json!({ "ok": true, "key": key }),
+        None => json!({ "ok": false, "error": "This computer isn't locked." }),
     }
 }
 
