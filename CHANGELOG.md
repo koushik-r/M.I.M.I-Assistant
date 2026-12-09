@@ -4,7 +4,7 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
-## Unreleased
+## 1.2.1 (2026-12-09)
 
 ### Work Manager
 - **No typing for types and states**: the pickers under Settings, Work Manager, Work items are dropdown-only. Until *Fetch from board* has worked (token saved, organization and project set) the dropdowns are disabled; names are never typed by hand.
