@@ -58,7 +58,12 @@ pub struct Config {
     pub start_state: String,
     pub companion_port: i64,
     pub queue_mode: String,
-    pub attach_context: bool, // download the card's attachments and give them to Claude as files (off by default)
+    pub ctx_description: bool,  // what Claude is given from the card (queue.context.*): description and acceptance criteria are on by default
+    pub ctx_acceptance: bool,
+    pub ctx_comments: bool,
+    pub ctx_links: bool,
+    pub attach_context: bool,   // download the card's attachments and give them to Claude as files (off by default)
+    pub attach_types: Vec<String>,   // which file types of attachments are used (extensions)
     pub open_pr: bool, // open an Azure Repos pull request after a card is pushed (off by default)
 }
 
@@ -348,7 +353,12 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         start_state: gs(&raw, &["companion", "start_state"], "last"),
         companion_port: gint(&raw, &["companion", "port"], 47800)?,
         queue_mode: gs(&raw, &["queue", "mode"], "manual").to_lowercase(),
-        attach_context: get(&raw, &["queue", "attach_context"]).and_then(|v| v.as_bool()).unwrap_or(false),
+        ctx_description: get(&raw, &["queue", "context", "description"]).and_then(|v| v.as_bool()).unwrap_or(true),
+        ctx_acceptance: get(&raw, &["queue", "context", "acceptance"]).and_then(|v| v.as_bool()).unwrap_or(true),
+        ctx_comments: get(&raw, &["queue", "context", "comments"]).and_then(|v| v.as_bool()).unwrap_or(false),
+        ctx_links: get(&raw, &["queue", "context", "links"]).and_then(|v| v.as_bool()).unwrap_or(false),
+        attach_context: get(&raw, &["queue", "context", "attachments"]).and_then(|v| v.as_bool()).unwrap_or(false),
+        attach_types: glist(&raw, &["queue", "context", "attachment_types"], crate::attachments::DEFAULT_TYPES).into_iter().map(|t| t.trim().trim_start_matches('.').to_lowercase()).filter(|t| crate::attachments::SUPPORTED_TYPES.contains(&t.as_str())).collect(),
         open_pr: get(&raw, &["queue", "open_pr"]).and_then(|v| v.as_bool()).unwrap_or(false),
         data_dir,
     };

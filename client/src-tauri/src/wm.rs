@@ -517,7 +517,7 @@ pub struct WmConfig {
 fn defaults() -> Value {
     json!({ "orgUrl": "", "project": "", "auth": "pat", "environmentField": "Custom.AffectedEnvironment",
         "workItemTypes": ["User Story", "Story", "Defect", "Bug", "Issue"], "states": ["New", "Dev Queue", "Dev Doing", "Dev Testing"],
-        "workStates": ["New", "Dev Queue"], "priorityTypes": [], "priorityStates": [], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "attachToContext": false, "summaryName": "summary.txt", "summaryDir": "" })
+        "workStates": ["New", "Dev Queue"], "priorityTypes": [], "priorityStates": [], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "ctxDescription": true, "ctxAcceptance": true, "ctxComments": false, "ctxLinks": false, "attachToContext": false, "attachTypes": ["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "json", "xml", "log", "eml"], "summaryName": "summary.txt", "summaryDir": "" })
 }
 
 fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -529,6 +529,21 @@ fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
     if items.is_empty() { return Err(format!("{what}: enter at least one value")); }
     if items.len() > 30 || items.iter().any(|x| x.chars().count() > 60 || x.chars().any(|c| c.is_control())) { return Err(format!("{what}: invalid list")); }
     Ok(items)
+}
+/// File types of attachments that may go to Claude. Only the ones the Work Manager can actually hand over are accepted.
+const ATTACH_TYPES: &[&str] = &["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "json", "xml", "log", "eml", "html", "htm", "yaml", "yml", "sql"];
+fn attach_types(v: &Value) -> Result<Vec<String>, String> {
+    let items = match v {
+        Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>(),
+        Value::String(s) => s.split(',').map(str::to_string).collect(),
+        _ => vec![],
+    };
+    let mut out: Vec<String> = vec![];
+    for t in items.iter().map(|t| t.trim().trim_start_matches('.').to_lowercase()).filter(|t| !t.is_empty()) {
+        if !ATTACH_TYPES.contains(&t.as_str()) { return Err(format!("Attachment type '{t}' is not supported")); }
+        if !out.contains(&t) { out.push(t); }
+    }
+    Ok(out)
 }
 /// Like `list`, but an empty list is fine (nothing is prioritised).
 fn opt_list(v: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -570,7 +585,8 @@ pub fn validate(v: &Value) -> Result<Value, String> {
         "workItemTypes": list(&v["workItemTypes"], "Work item types")?, "states": list(&v["states"], "Fetched states")?, "workStates": list(&v["workStates"], "Worked-on states")?,
         "priorityTypes": opt_list(&v["priorityTypes"], "Priority work item types")?, "priorityStates": opt_list(&v["priorityStates"], "Priority states")?,
         "reposDir": folder(&v["reposDir"], "Repos folder")?, "dataDir": folder(&v["dataDir"], "Data folder")?, "onBlock": on_block,
-        "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "attachToContext": v["attachToContext"] == true, "summaryName": summary_name(&v["summaryName"])?, "summaryDir": folder(&v["summaryDir"], "Summary folder")? }))
+        "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "ctxDescription": v["ctxDescription"] != false, "ctxAcceptance": v["ctxAcceptance"] != false, "ctxComments": v["ctxComments"] == true, "ctxLinks": v["ctxLinks"] == true,
+        "attachToContext": v["attachToContext"] == true, "attachTypes": attach_types(&v["attachTypes"])?, "summaryName": summary_name(&v["summaryName"])?, "summaryDir": folder(&v["summaryDir"], "Summary folder")? }))
 }
 
 fn to_file(c: &Value) -> Value {
@@ -580,7 +596,8 @@ fn to_file(c: &Value) -> Value {
             "wiql": { "work_item_types": c["workItemTypes"], "states": c["states"], "work_states": c["workStates"],
                 "priority_types": c["priorityTypes"], "priority_states": c["priorityStates"] } },
         "paths": { "data_dir": data, "claude_project_dir": c["reposDir"], "summary_name": c["summaryName"], "summary_dir": c["summaryDir"] },
-        "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"], "attach_context": c["attachToContext"] },
+        "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"], "context": { "description": c["ctxDescription"], "acceptance": c["ctxAcceptance"], "comments": c["ctxComments"], "links": c["ctxLinks"],
+            "attachments": c["attachToContext"], "attachment_types": c["attachTypes"] } },
     })
 }
 
@@ -598,7 +615,9 @@ fn from_file(j: &Value) -> Value {
         "onBlock": if q["on_block"] == "halt" { "halt" } else { "continue" },
         "pollMinutes": pick(&q["poll_interval_minutes"], "pollMinutes"), "cardTimeout": pick(&q["card_timeout_minutes"], "cardTimeout"),
         "openPr": q["open_pr"] == true,
-        "attachToContext": q["attach_context"] == true,
+        "ctxDescription": q["context"]["description"] != false, "ctxAcceptance": q["context"]["acceptance"] != false,
+        "ctxComments": q["context"]["comments"] == true, "ctxLinks": q["context"]["links"] == true,
+        "attachToContext": q["context"]["attachments"] == true, "attachTypes": pick(&q["context"]["attachment_types"], "attachTypes"),
         "summaryDir": match p["summary_dir"].as_str() { Some(s) => json!(s), _ => json!("") },
         "summaryName": match p["summary_name"].as_str() { Some(s) if !s.is_empty() => json!(s), _ => json!("summary.txt") },
     })
@@ -794,8 +813,15 @@ mod tests {
         v["attachToContext"] = json!(true);
         let ok = validate(&v).unwrap();
         assert_eq!(ok["attachToContext"], true);
-        assert_eq!(to_file(&ok)["queue"]["attach_context"], true);
+        assert_eq!(to_file(&ok)["queue"]["context"]["attachments"], true);
         assert_eq!(from_file(&to_file(&ok))["attachToContext"], true);
+        // what Claude gets from the card: description and acceptance on, comments and links off, until changed
+        assert_eq!((v["ctxDescription"].clone(), v["ctxAcceptance"].clone(), v["ctxComments"].clone(), v["ctxLinks"].clone()), (json!(true), json!(true), json!(false), json!(false)));
+        let mut w = ok.clone(); w["ctxComments"] = json!(true); w["ctxDescription"] = json!(false); w["attachTypes"] = json!("PDF, .eml");
+        let back = from_file(&to_file(&validate(&w).unwrap()));
+        assert_eq!((back["ctxComments"].clone(), back["ctxDescription"].clone(), back["attachTypes"].clone()), (json!(true), json!(false), json!(["pdf", "eml"])));
+        w["attachTypes"] = json!("pdf, exe");
+        assert!(validate(&w).is_err());
     }
     use super::*;
 

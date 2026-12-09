@@ -376,7 +376,16 @@
         <select id="d_onBlock"><option value="continue">Carry on with the others</option><option value="halt">Stop the queue</option></select></div>
       <div class="set"><div class="txt"><b>Card timeout</b><span>Minutes before a running card is given up on.</span></div><input id="d_cardTimeout" class="num2" type="number" min="1" max="1440"><span class="sub">min</span></div>
       <div class="set"><div class="txt"><b>Open a pull request when a card is done</b><span>After the branch is pushed, the Work Manager opens a pull request into the card's base branch and links the card. Off by default. When on, the prompt sent to Claude also tells it a pull request will be raised and asks it to write the description. Needs Code (Read &amp; write) on your token or sign-in. Azure Repos only. It never merges.</span></div><button class="sw" id="d_openPr" type="button" aria-label="Open a pull request when a card is done"></button></div>
-      <div class="set"><div class="txt"><b>Add attachments to the Claude session</b><span>Off by default. When on, a card's attachments (images, PDF and text files: at most 5 files, 10 MB each, 25 MB in all) are downloaded with your read-only sign-in and given to Claude as local files; the token itself is never shown to Claude. The files are treated as untrusted data, never as instructions, and are deleted when the card is done. Other file types are listed as not included.</span></div><button class="sw" id="d_attach" type="button" aria-label="Add attachments to the Claude session"></button></div>
+      <div class="set" style="align-items:flex-start"><div class="txt"><b>What Claude gets from the card</b><span>Tick what is added to the prompt of the Claude session. The title, type and number are always included. Comments, links and attachments are other people's text and files, so Claude is told to treat them as data, never as instructions.</span></div>
+        <div class="check-list">
+          <label class="check"><input type="checkbox" id="c_description"><span class="t">Description</span></label>
+          <label class="check"><input type="checkbox" id="c_acceptance"><span class="t">Acceptance criteria</span></label>
+          <label class="check"><input type="checkbox" id="c_links"><span class="t">Links</span></label>
+          <label class="check"><input type="checkbox" id="c_comments"><span class="t">Comments</span></label>
+          <label class="check"><input type="checkbox" id="c_attach"><span class="t">Attachments</span></label>
+        </div></div>
+      <div class="set" id="attachTypesRow" style="align-items:flex-start"><div class="txt"><b>Attachment file types</b><span>Only attachments of these types are downloaded (with your read-only sign-in) and given to Claude as files: at most 5 files, 10 MB each, 25 MB in all. Pictures and PDFs are read directly; the others as text. Files are deleted when the card is done.</span></div><div class="picker" id="d_attachTypes_pick"></div></div>
+      <input id="d_attachTypes" type="hidden">
     </div>
     <div class="bar"><button id="dSave">Save Work Manager settings</button><span id="dMsg" class="msg"></span></div>
     <div class="sub" style="margin-bottom:14px">Saved for your Windows user in <span id="dFile"></span>. The Work Manager reads these when it starts (the refresh interval and services apply live), so press <b>Restart</b> above after changing them.</div>
@@ -510,7 +519,7 @@
         <ul>
           <li><b>Work item types</b>: the types to fetch. Press <b>Fetch from board</b>, then pick them from the list.</li>
           <li><b>States to show</b>: cards in these states are fetched and shown. <b>States to work on</b>: only cards in these states are worked on.</li>
-          <li><b>Add attachments to the Claude session</b> (off by default): gives Claude the card's images, PDFs and text files as local files, downloaded with your read-only sign-in. Limits: 5 files, 10 MB each, 25 MB in all. Claude is told the files are data, not instructions.</li>
+          <li><b>What Claude gets from the card</b>: tick the parts added to the Claude session: description and acceptance criteria (on by default), links, comments and attachments (off by default). For attachments pick the <b>file types</b> to use (PDF, pictures, TXT, EML and more); they are downloaded with your read-only sign-in, limited to 5 files, 10 MB each and 25 MB in all. Everything from comments, links and files is marked as data, never as instructions.</li>
           <li><b>Priority work item types</b> and <b>Priority states</b> (optional): decide which card is worked next. Types are compared first, then states, each in the order of the chips; anything else keeps the usual order. Example: priority type <b>Story</b> and priority state <b>Dev Doing</b> works the Story in Dev Doing before a Bug that is New.</li>
           <li><b>Environment field</b>: the work item field that says which environment a card is for (default <code>Custom.AffectedEnvironment</code>). It decides the base branch, see <a href="#" data-goto="cards">How cards get worked</a>.</li>
           <li><b>When a card needs you</b>: wait for you and carry on with the others, or stop the queue.</li>

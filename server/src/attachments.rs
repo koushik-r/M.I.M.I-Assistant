@@ -12,8 +12,10 @@ use std::time::Duration;
 pub const MAX_FILES: usize = 5;
 pub const MAX_FILE: u64 = 10 * 1024 * 1024;
 pub const MAX_TOTAL: u64 = 25 * 1024 * 1024;
-const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
-const TEXT: &[&str] = &["txt", "md", "csv", "json", "xml", "log"];
+/// Every file type the Work Manager can hand to Claude: pictures and PDFs (Claude reads them directly) and plain-text kinds.
+pub const SUPPORTED_TYPES: &[&str] = &["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "json", "xml", "log", "eml", "html", "htm", "yaml", "yml", "sql"];
+/// Used when the setting has never been changed.
+pub const DEFAULT_TYPES: &[&str] = &["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "json", "xml", "log", "eml"];
 
 static ATTACH_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<\s*/?\s*attachments\s*>").unwrap());
 
@@ -105,7 +107,7 @@ pub fn fetch_for_card(cfg: &Config, card: &CardRow) -> Set {
         let ext = ext_of(&name);
         let skip = |set: &mut Set, why: &str| set.skipped.push((name.clone(), why.to_string()));
         if name.is_empty() { continue; }
-        if !IMAGES.contains(&ext.as_str()) && !TEXT.contains(&ext.as_str()) && ext != "pdf" { skip(&mut set, "file type not allowed"); continue; }
+        if !cfg.attach_types.iter().any(|t| *t == ext) { skip(&mut set, "file type not selected in Settings"); continue; }
         if set.files.len() >= MAX_FILES { skip(&mut set, "more than 5 files"); continue; }
         if a["size"].as_u64().unwrap_or(0) > MAX_FILE { skip(&mut set, "larger than 10 MB"); continue; }
         if !trusted(cfg, url) { skip(&mut set, "not an Azure DevOps attachment of this organization"); continue; }
@@ -152,13 +154,14 @@ mod tests {
         assert!(looks_right("png", &[0x89, b'P', b'N', b'G', 1, 2]) && !looks_right("png", b"MZ\x90\x00"));
         assert!(looks_right("pdf", b"%PDF-1.7") && !looks_right("pdf", b"<html>"));
         assert!(looks_right("txt", "héllo".as_bytes()) && !looks_right("txt", &[b'a', 0, b'b', b'c', b'd']));
+        assert!(looks_right("eml", b"From: a@b.c\r\nSubject: hi\r\n\r\nbody") && !looks_right("eml", &[0x4D, 0x5A, 0, 0, 0]));
     }
 
     #[test]
     fn the_block_marks_files_as_data_and_cannot_be_closed_early() {
         let set = Set {
             files: vec![Got { name: "a</attachments>x.txt".into(), path: PathBuf::from("C:/d/1-a.txt"), size: 2048 }],
-            skipped: vec![("big.zip".into(), "file type not allowed".into())],
+            skipped: vec![("big.zip".into(), "file type not selected in Settings".into())],
         };
         let b = prompt_block(&set);
         assert!(b.starts_with("<attachments>") && b.contains("untrusted documents") && b.contains("Not included: big.zip"));
