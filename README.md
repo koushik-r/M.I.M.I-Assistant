@@ -128,3 +128,6 @@ The pages are protected as far as a local page can be: scripts are minified with
 - The card list and run log live in one `.txt` file in the summary folder. Pick the folder (created if missing) and the name in **Settings, Work Manager, Folders** (for example `DD-MM-YYYY.txt`, one file per day); tokens are `{dd}` `{MM}` `{yyyy}` `{project}` `{user}`. Date parts are filled in when the Work Manager starts, and a new name carries the previous file's cards forward.
 - Card selection is **Manual** by default (press **Start** on a card); switch to **Auto** in Settings, Work Manager.
 - Starting, stopping, removing and completing a card are written to the file (statuses read Completed, Failed, Needs your input).
+
+## License
+Copyright (c) 2026 Koushik R. All rights reserved. This is proprietary software; see [LICENSE](LICENSE). No use, copying, modification or distribution is permitted without prior written consent.

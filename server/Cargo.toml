@@ -3,6 +3,8 @@ name = "work-manager"
 version = "0.1.0"
 edition = "2021"
 description = "Work Management: Azure DevOps card Work Manager"
+license-file = "../LICENSE"
+publish = false
 
 [[bin]]
 name = "work-manager"
