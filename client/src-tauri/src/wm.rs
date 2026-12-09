@@ -390,6 +390,37 @@ fn az_bearer_token() -> Result<String, String> {
         .ok_or_else(|| "az returned an unreadable token response".to_string())
 }
 
+/// Every work item type the board's process has (disabled ones left out), so "Work item types" is picked from a list
+/// instead of typed.
+pub fn fetch_types(org: &str, project: &str, auth: &str, pat: Option<&str>) -> Result<Vec<String>, String> {
+    let org = org.trim().trim_end_matches('/');
+    let project = project.trim();
+    if org.is_empty() || project.is_empty() { return Err("Save the Organization URL and Project first.".into()); }
+    let auth_header = if auth == "az" {
+        format!("Bearer {}", az_bearer_token()?)
+    } else {
+        let token = pat.filter(|t| !t.is_empty()).ok_or_else(|| "Save the Azure DevOps token first, then fetch from the board.".to_string())?;
+        format!("Basic {}", b64(format!(":{token}").as_bytes()))
+    };
+    let proj = project.replace(' ', "%20");
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).build();
+    let res = agent.get(&format!("{org}/{proj}/_apis/wit/workitemtypes?api-version=7.1")).set("Authorization", &auth_header).set("Accept", "application/json").call();
+    let body: Value = match res {
+        Ok(r) => r.into_json().map_err(|_| "Azure DevOps did not accept the token or sign-in, or answered something unreadable.".to_string())?,
+        Err(ureq::Error::Status(401, _)) => return Err("Azure DevOps did not accept the token or sign-in.".into()),
+        Err(ureq::Error::Status(404, _)) => return Err("The Organization URL or Project name is wrong.".into()),
+        Err(ureq::Error::Status(c, _)) => return Err(format!("Azure DevOps answered HTTP {c} while fetching work item types.")),
+        Err(e) => return Err(format!("Could not reach Azure DevOps: {e}")),
+    };
+    let mut out: Vec<String> = body["value"].as_array().into_iter().flatten()
+        .filter(|t| t["isDisabled"] != true)
+        .filter_map(|t| t["name"].as_str().map(str::to_string)).collect();
+    out.sort_by_key(|n| n.to_lowercase());
+    out.dedup();
+    if out.is_empty() { return Err("Azure DevOps returned no work item types for this project.".into()); }
+    Ok(out)
+}
+
 /// Every state Azure DevOps has for the given work item types, board order preserved and duplicates
 /// removed (states shared by several types, e.g. "New", only appear once). Used so the person picks
 /// "States to show" / "States to work on" from the board's real list instead of typing them.

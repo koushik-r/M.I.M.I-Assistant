@@ -197,7 +197,7 @@ fn main() {
             companions_list, companion_import, companion_select, companion_remove, companion_tune, companion_read, companions_window,
             cmds::ready, cmds::ask, cmds::set_interactive, cmds::focus_overlay, cmds::menu, cmds::read, cmds::music_list, cmds::music_state,
             cmds::music_volume, cmds::settings_open, cmds::settings_close, cmds::settings_get, cmds::settings_save, cmds::settings_pref,
-            cmds::settings_folder, cmds::services_pick, cmds::services_save, cmds::repos_scan, cmds::wm_save, cmds::wm_pat, cmds::wm_states_fetch, cmds::wm_start,
+            cmds::settings_folder, cmds::services_pick, cmds::services_save, cmds::repos_scan, cmds::wm_save, cmds::wm_pat, cmds::wm_states_fetch, cmds::wm_types_fetch, cmds::wm_start,
             cmds::wm_stop, cmds::wm_restart, cmds::az_login, cmds::az_status, cmds::ui_get, cmds::ui_set, cmds::work_manager_get,
             cmds::graph_get, cmds::graph_save, cmds::graph_now, cmds::repo_branches, cmds::work_manager_pollminutes, cmds::work_manager_idleminutes, cmds::work_manager_pollnow, cmds::work_manager_companion, cmds::work_manager_open,
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,

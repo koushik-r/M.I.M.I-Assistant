@@ -362,16 +362,13 @@
     </div>
     <h2>Work items</h2>
     <div class="card">
-      <div class="set"><div class="txt"><b>Work item types</b><span>Comma separated.</span></div><input id="d_workItemTypes" class="wide" type="text"></div>
-      <div class="set" style="align-items:center"><div class="txt"><b>States</b><span>Fetch the real states from Azure DevOps for the work item types above, then pick which to show and which to work on, instead of typing them.</span></div>
-        <button id="d_statesFetch" class="btn small secondary" type="button">Fetch states from board</button></div>
-      <div class="tiny" id="d_statesMsg" style="margin:-4px 0 10px"></div>
-      <div class="set" id="d_statesManualRow"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><input id="d_states" class="wide" type="text"></div>
-      <div class="set" id="d_workStatesManualRow"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><input id="d_workStates" class="wide" type="text"></div>
-      <div id="d_statesPicker" hidden>
-        <div class="set" style="align-items:flex-start"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><div class="check-list" id="d_statesCheck"></div></div>
-        <div class="set" style="align-items:flex-start"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><div class="check-list" id="d_workStatesCheck"></div></div>
-      </div>
+      <div class="set" style="align-items:center"><div class="txt"><b>From the board</b><span>Work item types and states come from Azure DevOps. Pick one from each list to add it; click ✕ on a chip to remove it.</span></div>
+        <button id="d_boardFetch" class="btn small secondary" type="button">Fetch from board</button></div>
+      <div class="tiny" id="d_boardMsg" style="margin:-4px 0 10px"></div>
+      <div class="set" style="align-items:flex-start"><div class="txt"><b>Work item types</b><span>The types of card to fetch.</span></div><div class="picker" id="d_workItemTypes_pick"></div></div>
+      <div class="set" style="align-items:flex-start"><div class="txt"><b>States to show</b><span>Cards in these Azure DevOps states are fetched and shown.</span></div><div class="picker" id="d_states_pick"></div></div>
+      <div class="set" style="align-items:flex-start"><div class="txt"><b>States to work on</b><span>Only cards in these states are worked on.</span></div><div class="picker" id="d_workStates_pick"></div></div>
+      <input id="d_workItemTypes" type="hidden"><input id="d_states" type="hidden"><input id="d_workStates" type="hidden">
       <input id="d_environmentField" type="text" hidden>
       <div class="set"><div class="txt"><b>When a card needs you</b><span>Wait for you and carry on with the others, or stop the whole queue.</span></div>
         <select id="d_onBlock"><option value="continue">Carry on with the others</option><option value="halt">Stop the queue</option></select></div>
@@ -508,7 +505,7 @@
         </ul>
         <h4>4. Which cards</h4>
         <ul>
-          <li><b>Work item types</b>: the types to fetch (Story, Defect, Bug, Issue by default).</li>
+          <li><b>Work item types</b>: the types to fetch. Press <b>Fetch from board</b>, then pick them from the list.</li>
           <li><b>States to show</b>: cards in these states are fetched and shown. <b>States to work on</b>: only cards in these states are worked on.</li>
           <li><b>Environment field</b>: the work item field that says which environment a card is for (default <code>Custom.AffectedEnvironment</code>). It decides the base branch, see <a href="#" data-goto="cards">How cards get worked</a>.</li>
           <li><b>When a card needs you</b>: wait for you and carry on with the others, or stop the queue.</li>

@@ -89,6 +89,7 @@
       save: (values) => invoke('wm_save', { values }),
       setPat: (token) => invoke('wm_pat', { token }),
       fetchStates: (types) => invoke('wm_states_fetch', { types }),
+      fetchTypes: () => invoke('wm_types_fetch'),
       start: call('wm_start'), stop: call('wm_stop'), restart: call('wm_restart'),
       azLogin: call('az_login'), azStatus: call('az_status'),
     },

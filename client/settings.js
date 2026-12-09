@@ -184,6 +184,8 @@ function fillWm() {
   const v = data.wmConfig.values;
   for (const [k, id] of Object.entries(DF)) $(id).value = LISTS.includes(k) ? (v[k] || []).join(', ') : (v[k] ?? '');
   dAuth = v.auth; dPr = !!v.openPr; renderPr();
+  drawPickers();
+  if (!board.auto && v.orgUrl && v.project) { board.auto = true; fetchBoard(false, true); }   // once per window, so the lists are ready without a click
   $('d_summaryPreset').value = SUMMARY_PRESETS.some((p) => p[0] === $('d_summaryName').value) ? $('d_summaryName').value : '';
 }
 const wmValues = () => ({ auth: dAuth, openPr: dPr, pollMinutes: data.wmConfig.values.pollMinutes, ...Object.fromEntries(Object.entries(DF).map(([k, id]) => [k, $(id).value])) });
@@ -268,45 +270,63 @@ $('azCheck').onclick = async () => {
     : 'Not signed in.';
 };
 
-/* ---------- States to show / work on: fetch the real list from the board instead of typing it ---------- */
+/* ---------- Work item types and states: fetched from the board, picked from a list, shown as chips ---------- */
 function csv(v) { return v.split(',').map((s) => s.trim()).filter(Boolean); }
-function drawStateCheck(boxId, inputId, allStates) {
-  const box = $(boxId), picked = new Set(csv($(inputId).value));
-  box.replaceChildren();
-  if (!allStates.length) { box.append(el('div', 'tiny', 'No states found.')); return; }
-  for (const s of allStates) {
-    const row = el('label', 'check');
-    const cb = Object.assign(el('input'), { type: 'checkbox', checked: picked.has(s) });
-    cb.onchange = () => {
-      if (cb.checked) picked.add(s); else picked.delete(s);
-      $(inputId).value = allStates.filter((x) => picked.has(x)).join(', ');
-      wmDirty = true;
-    };
-    row.append(cb, el('span', 't', s));
-    box.append(row);
+const board = { types: [], states: [], auto: false, busy: false };
+const PICKERS = [['d_workItemTypes', 'types', 'work item type'], ['d_states', 'states', 'state'], ['d_workStates', 'states', 'state']];
+function setPick(id, list) {
+  $(id).value = list.join(', '); wmDirty = true; drawPickers();
+  if (id === 'd_workItemTypes') { clearTimeout(setPick.t); setPick.t = setTimeout(() => fetchBoard(true), 500); }   // the states on offer follow the chosen types
+}
+function drawPickers() {
+  for (const [id, src, noun] of PICKERS) {
+    const root = $(id + '_pick'); if (!root) continue;
+    const chosen = csv($(id).value), opts = board[src].filter((x) => !chosen.includes(x));
+    root.replaceChildren();
+    const chips = el('div', 'pchips');
+    if (!chosen.length) chips.append(el('span', 'tiny', 'Nothing selected yet'));
+    for (const c of chosen) {
+      const chip = el('span', 'pchip', c);
+      const x = el('button', 'x', '✕', 'Remove'); x.type = 'button'; x.onclick = () => setPick(id, chosen.filter((v) => v !== c));
+      chip.append(x); chips.append(chip);
+    }
+    root.append(chips);
+    if (board[src].length) {
+      const sel = el('select', 'field');
+      sel.append(Object.assign(el('option'), { value: '', textContent: opts.length ? `Select a ${noun} to add…` : `Every ${noun} is added` }));
+      for (const o of opts) sel.append(Object.assign(el('option'), { value: o, textContent: o }));
+      sel.disabled = !opts.length;
+      sel.onchange = () => { if (sel.value) setPick(id, [...chosen, sel.value]); };
+      root.append(sel);
+    } else {                                           // nothing fetched yet (or the board could not be reached): a name can still be typed
+      const inp = Object.assign(el('input', 'wide'), { type: 'text', placeholder: `Press Fetch from board, or type a ${noun} and press Enter` });
+      inp.onkeydown = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const v = inp.value.trim(); if (v && !chosen.includes(v)) setPick(id, [...chosen, v]); };
+      root.append(inp);
+    }
   }
 }
-function showStatesManual() {
-  $('d_statesManualRow').hidden = false; $('d_workStatesManualRow').hidden = false; $('d_statesPicker').hidden = true;
+async function fetchBoard(statesOnly, quiet) {
+  if (board.busy) return;
+  board.busy = true; $('d_boardFetch').disabled = true;
+  const msg = $('d_boardMsg'); msg.className = 'tiny'; msg.textContent = 'Fetching from the board…';
+  const fail = (e) => { msg.className = quiet ? 'tiny' : 'tiny err'; msg.textContent = e; };
+  try {
+    if (!statesOnly) {
+      const t = await api.workManagerConfig.fetchTypes();
+      if (!t.ok) return fail(t.error);
+      board.types = t.types;
+    }
+    const chosen = csv($('d_workItemTypes').value), use = chosen.length ? chosen : board.types;
+    if (use.length) {
+      const r = await api.workManagerConfig.fetchStates(use);
+      if (!r.ok) return fail(r.error);
+      board.states = r.states;
+    }
+    msg.className = 'tiny ok'; msg.textContent = `Found ${board.types.length} work item type(s) and ${board.states.length} state(s) on the board.`;
+  } catch { fail('Could not fetch from the board.'); }
+  finally { board.busy = false; $('d_boardFetch').disabled = false; drawPickers(); }
 }
-function showStatesPicker(allStates) {
-  $('d_statesManualRow').hidden = true; $('d_workStatesManualRow').hidden = true; $('d_statesPicker').hidden = false;
-  drawStateCheck('d_statesCheck', 'd_states', allStates);
-  drawStateCheck('d_workStatesCheck', 'd_workStates', allStates);
-}
-$('d_statesFetch').onclick = async () => {
-  $('d_statesFetch').disabled = true;
-  $('d_statesMsg').className = 'tiny'; $('d_statesMsg').textContent = 'Fetching states from the board…';
-  const types = csv($('d_workItemTypes').value);
-  const r = await api.workManagerConfig.fetchStates(types.length ? types : undefined);
-  $('d_statesFetch').disabled = false;
-  if (!r.ok) { $('d_statesMsg').className = 'tiny err'; $('d_statesMsg').textContent = r.error; return; }
-  $('d_statesMsg').className = 'tiny ok'; $('d_statesMsg').textContent = `Found ${r.states.length} state(s). Tick the ones to use, or `;
-  const link = el('button', 'ghost small', 'edit manually instead');
-  link.type = 'button'; link.onclick = showStatesManual;
-  $('d_statesMsg').append(link);
-  showStatesPicker(r.states);
-};
+$('d_boardFetch').onclick = () => fetchBoard(false);
 
 /* ---------- Services (one block per repo the Work Manager works in) ---------- */
 let svcRows = [], svcDirty = false;

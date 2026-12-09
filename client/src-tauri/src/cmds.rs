@@ -305,6 +305,20 @@ pub fn wm_save(w: WebviewWindow, ctx: C, values: Value) -> Value {
     json!({ "ok": true, "changed": before != ctx.wm_config.read().to_string(), "restartApp": events_path(&ctx, &configured) != ctx.events_file })
 }
 
+/// Fetches the work item types the board has, for the "Work item types" picker.
+#[tauri::command]
+pub async fn wm_types_fetch(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_settings(&w) { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let cfg = ctx.wm_config.read();
+    let org = cfg["orgUrl"].as_str().unwrap_or("").to_string();
+    let project = cfg["project"].as_str().unwrap_or("").to_string();
+    let auth = cfg["auth"].as_str().unwrap_or("pat").to_string();
+    let pat = ctx.wm.current_pat();
+    let r = tauri::async_runtime::spawn_blocking(move || wm::fetch_types(&org, &project, &auth, pat.as_deref()))
+        .await.map_err(|e| e.to_string())?;
+    Ok(match r { Ok(types) => json!({ "ok": true, "types": types }), Err(e) => json!({ "ok": false, "error": e }) })
+}
+
 /// Fetches every state Azure DevOps has for the work item types given (or the saved ones, if none
 /// are given yet -- used right after typing work item types but before saving them).
 #[tauri::command]
