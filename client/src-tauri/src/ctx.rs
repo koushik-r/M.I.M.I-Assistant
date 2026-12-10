@@ -43,11 +43,21 @@ impl Ctx {
         let theme = s.str("theme").filter(|t| THEMES.contains(t)).unwrap_or("graphite");
         let w = s.num("workWidth").filter(|w| w.fract() == 0.0 && (35.0..=65.0).contains(w)).unwrap_or(55.0);
         let dev = self.dev_mode();
+        let proof = s.state.get("captureProof").and_then(Value::as_bool).unwrap_or(true);
         let admin = self.is_admin();
         let companion = self.has_companion();
-        json!({ "theme": theme, "devMode": dev, "adminMode": admin, "role": self.role(), "view": if companion && s.str("view") == Some("collage") { "collage" } else { "focus" },
+        json!({ "theme": theme, "devMode": dev, "adminMode": admin, "captureProof": proof, "role": self.role(), "view": if companion && s.str("view") == Some("collage") { "collage" } else { "focus" },
             "service": if companion && s.str("service") == Some("music") { "music" } else { "work" },
             "position": if s.str("position") == Some("right") { "right" } else { "left" }, "workWidth": w })
+    }
+    /// Screenshot and screen-share proof: on unless the developer switched it off (Settings, Developer mode).
+    pub fn capture_proof(&self) -> bool {
+        self.store.lock().unwrap().state.get("captureProof").and_then(Value::as_bool).unwrap_or(true)
+    }
+    /// Hides every window of the app (and so the companion) from screenshots and screen sharing.
+    pub fn apply_capture_protection(&self) {
+        let on = self.capture_proof();
+        for (_, w) in self.app.webview_windows() { let _ = w.set_content_protected(on); }
     }
     pub fn theme_color(&self) -> tauri::window::Color {
         let t = self.ui_prefs()["theme"].as_str().unwrap_or("graphite").to_string();

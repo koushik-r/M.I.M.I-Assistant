@@ -439,7 +439,9 @@ function drawLook() {
   for (const b of $('sPosSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === look.position);
   if (document.activeElement !== $('wRange')) $('wRange').value = look.workWidth;
   $('wLabel').textContent = look.workWidth + '%';
+  $('swCapture').classList.toggle('on', look.captureProof !== false); $('swCapture').setAttribute('aria-pressed', String(look.captureProof !== false));
 }
+$('swCapture').onclick = () => setLook('captureProof', look.captureProof === false);
 function setLook(key, value) { look[key] = value; if (key === 'theme') window.applyTheme(value); drawLook(); window.uiPrefs.set(key, value); }
 $('defView').onchange = () => setLook('view', $('defView').value);
 $('defService').onchange = () => setLook('service', $('defService').value);

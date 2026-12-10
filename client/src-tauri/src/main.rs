@@ -172,7 +172,8 @@ pub(crate) fn open_companions(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {   // not on the main thread: building a window from a menu handler can deadlock
         let _ = WebviewWindowBuilder::new(&app, "companions", WebviewUrl::App("companions.html".into()))
-            .title("Companions").inner_size(520.0, 640.0).resizable(true).build();
+            .title("Companions").inner_size(520.0, 640.0).resizable(true)
+            .content_protected(app.try_state::<Arc<ctx::Ctx>>().map_or(true, |c| c.capture_proof())).build();
     });
 }
 
@@ -226,6 +227,7 @@ fn main() {
             // (showing the companion window, etc.), which run once the windows have actually loaded.
             if let Some(role) = unlock::load_session(&dir) { unlock::set_session(Some(role)); }
             ctx.create_tray()?;
+            ctx.apply_capture_protection();   // the always-on-top companion window already exists; the others are built protected
             cmds::open_status(&ctx);   // the window opens at every start, and its first screen is the sign-in
             if !hotkey.is_empty() { if let Err(e) = cmds::apply_hotkey(&handle, "", &hotkey) { eprintln!("{e}"); } }
             server::start(ctx.clone(), port);

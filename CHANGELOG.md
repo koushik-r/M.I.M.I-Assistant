@@ -4,6 +4,11 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
+## Unreleased
+
+### Privacy
+- **Screenshot and screen-share proof.** Every window of the app, the Companion included, is hidden from screenshots and screen sharing. It is on by default; the developer can turn it off in Settings, General, **Privacy** (Developer mode only).
+
 ## 1.2.2 (2026-12-09)
 
 ### Work Manager

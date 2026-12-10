@@ -42,7 +42,7 @@ fn show_status_window(ctx: &Arc<Ctx>, tab: Option<String>) {
         }
         let mut b = WebviewWindowBuilder::new(&ctx.app, "status", WebviewUrl::App("status.html".into()))
             .title("Work Management").inner_size(1360.0, 860.0).min_inner_size(880.0, 600.0).center()
-            .background_color(ctx.theme_color());
+            .background_color(ctx.theme_color()).content_protected(ctx.capture_proof());
         if let Some(t) = &tab { b = b.initialization_script(format!("history.replaceState(null,'','?settings={t}')")); }   // opens straight into Settings
         let _ = b.build();
         ctx.paint_windows();   // gives the window the logo in the theme's colours
@@ -204,10 +204,11 @@ pub fn yt_view(w: WebviewWindow, ctx: C, x: f64, y: f64, width: f64, height: f64
     } else if active && !YT_BUILDING.swap(true, std::sync::atomic::Ordering::SeqCst) {
         std::thread::spawn(move || {
             YT_TITLE.lock().unwrap().clear();
+            let cap = app.try_state::<Arc<Ctx>>().map_or(true, |c| c.capture_proof());
             let start = go.or_else(|| yt_url_ok("https://www.youtube.com/")).unwrap();
             let mut b = WebviewWindowBuilder::new(&app, YT_VIEW, WebviewUrl::External(start))
                 .title("YouTube").decorations(false).resizable(false).skip_taskbar(true).shadow(false).visible(false).focused(false)
-                .inner_size(400.0, 300.0)
+                .inner_size(400.0, 300.0).content_protected(cap)
                 .on_document_title_changed(|_, t| { *YT_TITLE.lock().unwrap() = yt_title(&t); });
             if let Some(st) = app.get_webview_window("status") { if let Ok(h) = st.hwnd() { b = b.owner_raw(h); } }
             let built = b.build().is_ok();
@@ -340,12 +341,14 @@ pub fn ui_set(w: WebviewWindow, ctx: C, key: String, value: Value) -> bool {
         "view" => matches!(value.as_str(), Some("focus")) || (ctx.has_companion() && value.as_str() == Some("collage")),
         "service" => matches!(value.as_str(), Some("work")) || (ctx.has_companion() && value.as_str() == Some("music")),
         "position" => matches!(value.as_str(), Some("left" | "right")),
+        "captureProof" => ctx.dev_mode() && value.is_boolean(),
         "workWidth" => value.as_f64().map_or(false, |v| v.fract() == 0.0 && (35.0..=65.0).contains(&v) && v % 5.0 == 0.0),
         _ => false,
     };
     if !ok { return false; }
     ctx.set_pref(&key, value);
     if key == "theme" { ctx.paint_windows(); }
+    if key == "captureProof" { ctx.apply_capture_protection(); }
     true
 }
 
