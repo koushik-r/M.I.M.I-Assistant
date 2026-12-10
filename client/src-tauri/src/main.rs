@@ -214,7 +214,7 @@ fn main() {
             match config.start_state.as_str() { "on" => { store.state.insert("on".into(), serde_json::json!(true)); } "off" => { store.state.insert("on".into(), serde_json::json!(false)); } _ => {} }
             let wm_config = wm::WmConfig::new(&dir);
             sentinel::init(wm_config.data_dir());
-            let events_file = if config.events_file.is_empty() { wm_config.data_dir().join("events.jsonl").to_string_lossy().into_owned() } else { config.events_file.clone() };
+            let events_file = if config.events_file.is_empty() || wm::in_git_repo(std::path::Path::new(&config.events_file)) { wm_config.data_dir().join("events.jsonl").to_string_lossy().into_owned() } else { config.events_file.clone() };
             let (port, hotkey, auto_start) = (config.port, config.hotkey.clone(), true);   // the Work Manager always starts with the app (no setting)
             let ctx = Arc::new(ctx::Ctx {
                 app: handle.clone(), music: music::Music::new(&dir, store.state.get("music")), store: Mutex::new(store),
@@ -237,11 +237,12 @@ fn main() {
                 let data = c.wm_config.data_dir();
                 if auto_start && !sentinel::locked() && c.wm_config.missing(c.wm.cached_pat_set()).is_empty() && !c.runner.running(&data) { c.runner.start(&data); c.push_settings(); }
             }); }
-            { let c = ctx.clone(); std::thread::spawn(move || {
+            let resource_dir = app.path().resource_dir().ok();
+            { let c = ctx.clone(); let resource_dir = resource_dir.clone(); std::thread::spawn(move || {
                 // Checked once at startup, then again every so often; once locked there is nothing left to check.
                 loop {
                     if sentinel::locked() { break; }
-                    if sentinel::sweep(c.runner.source.as_deref()).is_some() {
+                    if sentinel::sweep(c.runner.source.as_deref(), resource_dir.as_deref()).is_some() {
                         let d = c.wm_config.data_dir();
                         if c.runner.running(&d) { c.runner.stop(&d); }
                         c.push_status();

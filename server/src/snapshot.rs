@@ -94,6 +94,7 @@ fn build(cfg: &Config) -> anyhow::Result<Value> {
         "priority_states": cfg.priority_states,
         "fetch_states": cfg.states,
         "on_block": cfg.on_block,
+        "ai_provider": cfg.ai_provider,
         "services": svc,
         "services_note": svc_note,
         "cards": cards,

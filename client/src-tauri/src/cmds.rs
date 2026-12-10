@@ -266,6 +266,7 @@ fn details(ctx: &Ctx) -> Value {
     if let Value::Object(m) = &mut d {
         m.insert("companionOn".into(), json!(ctx.is_on()));
         m.insert("version".into(), json!(crate::update::CURRENT));
+        m.insert("aiProvider".into(), json!(if ctx.wm_config.read()["aiProvider"] == "copilot" { "copilot" } else { "claude" }));
         if d_ado_empty { m.insert("adoUrl".into(), json!(configured_ado_url(ctx))); }
         m.insert("errorLog".into(), json!(ctx.wm_config.data_dir().join("work-manager-errors.txt").to_string_lossy()));
         m.insert("configured".into(), json!(missing.is_empty()));
@@ -321,7 +322,7 @@ pub fn work_manager_open(w: WebviewWindow, ctx: C, url: String) -> bool {
 }
 
 pub fn copyable(t: &str) -> bool {
-    let id = t.strip_prefix("claude --resume ").unwrap_or(t);
+    let id = t.strip_prefix("claude --resume ").or_else(|| t.strip_prefix("copilot --resume=")).unwrap_or(t);
     let parts: Vec<&str> = id.split('-').collect();
     parts.len() == 5 && [8, 4, 4, 4, 12].iter().zip(&parts).all(|(n, p)| p.len() == *n && p.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
@@ -776,9 +777,29 @@ pub fn lock_unlock(w: WebviewWindow, key: String) -> Value {
 
 /// Developer or Admin bypass: the ID and password are checked again here (a session isn't possible
 /// while locked), and only then is this machine's unlock key computed and handed back.
+///
+/// A "virtual machine detected" lock is weaker evidence than a debugger or a changed program (plenty of
+/// legitimate corporate and remote-desktop setups are VMs), so it skips the computed key entirely: any
+/// of the three sign-ins (Developer, Admin or the person's own account) clears it immediately here, the
+/// same session it would start normally. Every other reason is unchanged: only the computed key, from a
+/// Developer or Admin who typed their own credentials, unlocks it.
 #[tauri::command]
-pub fn lock_dev_generate(w: WebviewWindow, id: String, password: String) -> Value {
+pub fn lock_dev_generate(w: WebviewWindow, ctx: C, id: String, password: String) -> Value {
     if w.label() != "status" { return json!({ "ok": false, "error": NOPE }); }
+    let Some((reason, _)) = crate::sentinel::status() else { return json!({ "ok": false, "error": "This computer isn't locked." }); };
+    if reason == crate::sentinel::VM_REASON {
+        let role = match crate::unlock::sign_in(&crate::user_dir(), &id, &password) {
+            Ok(role) => role,
+            Err(e) => return json!({ "ok": false, "error": e }),
+        };
+        match role {
+            crate::unlock::Role::Dev => { ctx.set_user_in(false); ctx.set_admin_mode(false); ctx.set_dev_mode(true); }
+            crate::unlock::Role::Admin => { ctx.set_user_in(false); ctx.set_dev_mode(false); ctx.set_admin_mode(true); }
+            crate::unlock::Role::User => { ctx.set_dev_mode(false); ctx.set_admin_mode(false); ctx.set_user_in(true); }
+        }
+        crate::sentinel::force_clear();
+        return json!({ "ok": true, "cleared": true });
+    }
     if !crate::unlock::verify_privileged(&id, &password) { return json!({ "ok": false, "error": "Wrong ID or password." }); }
     match crate::sentinel::dev_unlock_key() {
         Some(key) => json!({ "ok": true, "key": key }),
@@ -809,7 +830,7 @@ mod tests {
     #[test]
     fn clipboard_only_takes_session_ids() {
         let id = "0123abcd-4567-89ab-cdef-0123456789ab";
-        assert!(copyable(id) && copyable(&format!("claude --resume {id}")));
+        assert!(copyable(id) && copyable(&format!("claude --resume {id}")) && copyable(&format!("copilot --resume={id}")));
         assert!(!copyable("rm -rf /") && !copyable(&format!("{id}; calc")) && !copyable("0123ABCD-4567-89ab-cdef-0123456789ab"));
     }
 }

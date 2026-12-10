@@ -14,7 +14,7 @@ const filters = { q: '', type: '', ado: '', dev: '' };
 
 const PHASES = [
   { id: 'preparing', name: 'Preparing', hint: 'Fetching the repos and checking they are clean' },
-  { id: 'claude', name: 'Claude working', hint: 'Reading the card, changing code and committing on the branch. This is the long step' },
+  { id: 'claude', name: 'Assistant working', hint: 'Reading the card, changing code and committing on the branch. This is the long step' },
   { id: 'checking', name: 'Checking', hint: 'Code verifies the branch, its base and the protected branches' },
   { id: 'pushing', name: 'Pushing', hint: 'Pushing only this card\'s branch' },
 ];
@@ -95,7 +95,7 @@ function dev(c, s) {
   }
   if (tag && c.state === 'Queued') return ['Left alone', 'd-skip', c.links || ''];
   switch (c.state) {
-    case 'Queued': if (c.answer_pending) return ['Answer sent: waiting its turn', 'd-queued', 'It resumes its Claude session when the card before it finishes'];
+    case 'Queued': if (c.answer_pending) return ['Answer sent: waiting its turn', 'd-queued', 'It resumes its ' + AI() + ' session when the card before it finishes'];
       return c.approved ? ['Queued (chosen)', 'd-queued', ''] : s.mode === 'manual' ? ['Waiting for you to choose', 'd-queued', ''] : ['Queued', 'd-queued', ''];
     case 'Running': return [phaseName(c.phase) ? `Running: ${phaseName(c.phase)}` : 'Running', 'd-running spin', ''];
     case 'Done': return ['Completed', 'd-done', c.summary || ''];
@@ -201,8 +201,8 @@ function renderTable(s, force) {
     const ac = el('td', 'act');
     const workable = c.workable !== false && !tag;
     if (c.state === 'Running') {
-      const b = btn('Stop', 'small danger', 'Kill the running Claude session. The card is parked as "Stopped by you" so you can fix it by hand.');
-      b.onclick = async () => { if (!confirm(`Stop card ${c.number}? Claude is killed; unfinished work stays in the repo.`)) return; b.disabled = true; await api.act(c.number, 'stop'); setTimeout(tick, 4000); };
+      const b = btn('Stop', 'small danger', 'Kill the running ' + AI() + ' session. The card is parked as "Stopped by you" so you can fix it by hand.');
+      b.onclick = async () => { if (!confirm(`Stop card ${c.number}? ${AI()} is killed; unfinished work stays in the repo.`)) return; b.disabled = true; await api.act(c.number, 'stop'); setTimeout(tick, 4000); };
       ac.append(b);
     } else {
       if (manual && c.state === 'Queued' && workable) {
@@ -270,8 +270,11 @@ async function sendAnswer(c, button) {
 /* ===================== work item modal (opens from the table; same content as the Azure DevOps card) ===================== */
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n > 0 ? n + ' B' : '');
 const fmtWhen = (t) => { const d = new Date(t); return Number.isFinite(d.getTime()) ? d.toLocaleString() : ''; };
+/* the assistant doing the work (Settings > Work Manager > AI assistant) */
+const AI = () => (cur && cur.aiProvider === 'copilot' ? 'Copilot' : 'Claude');
 let modalOpen = false;
 let selectedAtRender = null;
+let detailTab = 'overview';
 const SESSION_LABEL = { live: ['Live', 'blue'], waiting: ['Waiting for you', 'amber'], closed: ['Closed · read-only', 'gray'] };
 
 function openDetail(number) {
@@ -288,8 +291,8 @@ function liveView(c) {
   const wrap = el('div', 'livewrap');
   const lines = c.live || [];
   const pane = el('div', 'live');
-  if (!lines.length) pane.append(el('div', 'tiny', c.state === 'Running' ? 'Waiting for Claude to start…' : 'No messages could be read for this session.'));
-  const who = { claude: 'Claude', tool: 'Step', you: 'You', start: '' };
+  if (!lines.length) pane.append(el('div', 'tiny', c.state === 'Running' ? 'Waiting for ' + AI() + ' to start…' : 'No messages could be read for this session.'));
+  const who = { claude: AI(), tool: 'Step', you: 'You', start: '' };
   for (const l of lines) {
     const row = el('div', 'lv ' + l.who);
     if (who[l.who]) row.append(el('span', 'lw', who[l.who]));
@@ -312,6 +315,8 @@ function cardDetails(c, s) {
   fact('Assigned to', i.assigned_to); fact('Priority', i.priority); fact('Area', i.area); fact('Iteration', i.iteration);
   fact('Created', i.created ? `${fmtWhen(i.created)}${i.created_by ? ' by ' + i.created_by : ''}` : '');
   fact('Changed', fmtWhen(i.changed));
+  fact('State reason', i.reason);
+  for (const [k, v] of i.extra || []) { fact(k, /date|changed|activated|resolved$|closed$/i.test(k) && fmtWhen(v) ? fmtWhen(v) : v); }
   fact('Repo', c.repo); fact('Branch', c.branch || 'Not created', true);
   fact('Last updated', c.updated_at ? fmtWhen(c.updated_at) : '');
   box.append(facts);
@@ -350,7 +355,8 @@ function linksSection(c, s) {
   const ul = el('ul', 'detail-list plain');
   for (const h of list) {
     const li = el('li');
-    if (s.adoUrl && String(h.url).startsWith(s.adoUrl)) { const a = el('button', 'work-title', h.url, 'Open in the browser'); a.onclick = () => api.open(h.url); li.append(a); }
+    // Any Azure DevOps link opens (other projects and the older visualstudio.com form too); the app still refuses every other address.
+    if (/^https:\/\/([^\/?#@:]+\.)?(dev\.azure\.com|visualstudio\.com)(\/|$)/i.test(String(h.url).trim())) { h.url = String(h.url).trim(); const a = el('button', 'work-title', h.url, 'Open in the browser'); a.onclick = () => api.open(h.url); li.append(a); }
     else li.append(el('span', 'mono-s', h.url));
     if (h.comment) li.append(el('span', 'tiny', '  ' + h.comment));
     ul.append(li);
@@ -377,19 +383,19 @@ function tokenStrip(c) {
   const t = c.tokens;
   const box = el('div', 'tokens');
   if (!t) { box.append(el('div', 'tiny', 'Token use could not be read for this session.')); return box; }
-  for (const [label, v, tip] of [['Input tokens', t.input, 'Everything sent to the model, including the cached part'], ['Output tokens', t.output, 'What Claude wrote back'], ['Total tokens', t.total, 'Input plus output']]) {
+  for (const [label, v, tip] of [['Input tokens', t.input, 'Everything sent to the model, including the cached part'], ['Output tokens', t.output, 'What ' + AI() + ' wrote back'], ['Total tokens', t.total, 'Input plus output']]) {
     const d = el('div', 'tok'); d.title = tip; d.append(el('div', 'eyebrow', label), el('strong', '', fmtNum(v))); box.append(d);
   }
   if (t.cached) box.append(el('div', 'tiny tok-note', `${fmtNum(t.cached)} of the input was cached · ${fmtNum(t.turns)} model turn${t.turns === 1 ? '' : 's'}`));
   return box;
 }
 function sessionSection(c, s, keepScroll) {
-  const se = msec('Claude session');
+  const se = msec(AI() + ' session');
   se.classList.add('session');
   const [slabel, stone] = c.session_id ? (SESSION_LABEL[c.session] || SESSION_LABEL.closed) : ['No session', 'gray'];
   se.querySelector('.msec-h').append(chip(slabel, stone));
   if (!c.session_id) {
-    se.append(el('div', 'tiny', c.state === 'Queued' ? 'Claude has not started on this card yet.' : 'There is no Claude session for this card.'));
+    se.append(el('div', 'tiny', c.state === 'Queued' ? AI() + ' has not started on this card yet.' : 'There is no ' + AI() + ' session for this card.'));
     if (blocked(c)) se.append(intervention(c, s));
     return se;
   }
@@ -405,7 +411,7 @@ function sessionSection(c, s, keepScroll) {
     if (Number.isFinite(since)) { const t = el('div', 'elapsed', '00:00:00', 'Time since this run started'); t.dataset.runAt = String(since); se.append(t); }
   }
   se.append(intervention(c, s));
-  const cmd = `claude --resume ${c.session_id}`;
+  const cmd = s.aiProvider === 'copilot' ? `copilot --resume=${c.session_id}` : `claude --resume ${c.session_id}`;
   const idl = el('div', 'sid'); idl.append(el('code', '', c.session_id, c.session_id));
   const ci = btn('Copy ID', 'small secondary', 'Copy the session id'); ci.onclick = () => copy(c.session_id, ci); idl.append(ci);
   const cl = el('div', 'sid'); cl.append(el('code', '', cmd, cmd));
@@ -428,23 +434,23 @@ function intervention(c, s) {
   if (blocked(c)) {
     perm.append(chip(c.state === 'Failed' ? (c.waiting_for || 'Failed') : (c.waiting_for || 'Needs you'), c.state === 'Failed' ? 'red' : 'amber'));
     if (c.action) perm.append(el('div', 'hint', c.action));
-    if (c.output) perm.append(el('div', 'tiny', "Claude's last message"), el('pre', 'out', c.output));
+    if (c.output) perm.append(el('div', 'tiny', AI() + "'s last message"), el('pre', 'out', c.output));
     const why = c.summary || c.reason || ''; if (why) perm.append(el('pre', 'why', why));
     const shut = c.state === 'NeedsInput' && c.session === 'closed';
     const can = c.workable !== false && !!c.session_id && !c.answer_pending && !shut;
     if (c.answer_pending) perm.append(el('div', 'tiny', 'Answer sent. This card runs next, one card at a time.'));
     else if (shut) perm.append(el('div', 'tiny', 'This session was closed because it waited too long for an answer, so it is read-only here. Copy the resume command below and continue it in a terminal.'));
-    else if (!c.session_id) perm.append(el('div', 'tiny', 'There is no Claude session to continue (it failed before starting).'));
+    else if (!c.session_id) perm.append(el('div', 'tiny', 'There is no ' + AI() + ' session to continue (it failed before starting).'));
     else if (c.workable === false) perm.append(el('div', 'tiny', 'This card is no longer open for you in Azure DevOps.'));
-    const ta = el('textarea', 'field'); ta.placeholder = shut ? 'Session closed (read-only)' : 'Type your answer to Claude’s question.';
+    const ta = el('textarea', 'field'); ta.placeholder = shut ? 'Session closed (read-only)' : 'Type your answer to ' + AI() + '’s question.';
     ta.value = drafts.get(c.number) || ''; ta.disabled = !can; ta.rows = 4;
     ta.oninput = () => { drafts.set(c.number, ta.value); refreshMulti(); };
-    const send = btn('Send & continue', 'small primary', 'Resumes the Claude session with your answer, then checks and pushes the branch as usual'); send.disabled = !can;
+    const send = btn('Send & continue', 'small primary', 'Resumes the ' + AI() + ' session with your answer, then checks and pushes the branch as usual'); send.disabled = !can;
     send.onclick = async () => { if (await sendAnswer(c, send)) setTimeout(tick, 2500); };
     const row = el('div', 'arow'); row.append(send);
     perm.append(ta, row);
   } else if (c.state === 'Running') {
-    perm.append(chip('Working', 'blue'), el('div', 'hint', 'Claude is working on this card. You will be asked here if it needs you.'));
+    perm.append(chip('Working', 'blue'), el('div', 'hint', AI() + ' is working on this card. You will be asked here if it needs you.'));
     const stop = btn('Stop', 'small secondary', 'Stop this run now; the card stays in the list'); stop.style.marginTop = '8px';
     stop.onclick = async () => { if (!confirm(`Stop card #${c.number}?`)) return; stop.disabled = true; await api.act(c.number, 'stop'); setTimeout(tick, 1500); };
     perm.append(stop);
@@ -485,8 +491,30 @@ function renderDetail(s, force) {
   const x = btn('✕', 'icon-close ghost', 'Close (Esc)', closeDetail); x.setAttribute('aria-label', 'Close');
   head.append(ht, open, x);
 
-  box.append(cardDetails(c, s), descriptionSection(c), attachmentsSection(c), linksSection(c, s), commentsSection(c), sessionSection(c, s, keepScroll));
+  if (!same) detailTab = 'overview';
+  const info = c.info || {};
+  const tabs = [
+    ['overview', 'Overview', ''],
+    ['description', 'Description & AC', ''],
+    ['attachments', 'Attachments', (info.attachments || []).length || ''],
+    ['links', 'Links', (info.hyperlinks || []).length || ''],
+    ['session', AI() + ' session', c.session_id ? '●' : ''],
+  ];
+  if (!tabs.some((t) => t[0] === detailTab)) detailTab = 'overview';
+  const bar = $('modalTabs'); bar.replaceChildren();
+  for (const [id, label, count] of tabs) {
+    const b = el('button', 'modal-tab', label); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(id === detailTab));
+    if (count !== '') b.append(el('span', 'count', String(count)));
+    b.onclick = () => { detailTab = id; detailSig = ''; renderDetail(cur, true); $('modalBody').scrollTop = 0; };
+    bar.append(b);
+  }
+  if (detailTab === 'overview') box.append(cardDetails(c, s), commentsSection(c));
+  else if (detailTab === 'description') box.append(descriptionSection(c));
+  else if (detailTab === 'attachments') box.append(attachmentsSection(c));
+  else if (detailTab === 'links') box.append(linksSection(c, s));
+  else box.append(sessionSection(c, s, keepScroll));
   if (same) $('modalBody').scrollTop = bodyTop;
+  clocks();   // a rebuilt run clock must not sit at 00:00:00 until the next second
 }
 
 /* ===================== collage: compact work panel ===================== */
@@ -535,8 +563,10 @@ function renderCompact(s, force) {
 /* ===================== clocks, header and refresh ===================== */
 function clocks() {
   const s = cur; if (!s) return;
-  for (const e of document.querySelectorAll('[data-closes-at]')) { const ms = Number(e.dataset.closesAt) - Date.now(); e.textContent = ms > 0 ? `Closes in ${hms(ms)} if not answered` : 'Closing…'; }
-  for (const e of document.querySelectorAll('[data-run-at]')) e.textContent = hms(Date.now() - Number(e.dataset.runAt));
+  try {   // one odd element must never stop the sync clocks below
+    for (const e of document.querySelectorAll('[data-closes-at]')) { const ms = Number(e.dataset.closesAt) - Date.now(); e.textContent = ms > 0 ? `Closes in ${hms(ms)} if not answered` : 'Closing…'; }
+    for (const e of document.querySelectorAll('[data-run-at]')) { const t = Number(e.dataset.runAt); if (Number.isFinite(t)) e.textContent = hms(Date.now() - t); }
+  } catch { /* the sync clocks still run */ }
   const since = Date.now() - seenAt;               // time since the snapshot arrived
   let nextText, nextTitle;
   if (!s.running || !s.on || !s.nextPoll) { nextText = '--:--:--'; nextTitle = !s.running ? 'Work Manager is not running' : !s.on ? 'Paused: the Work Manager is off' : 'Starting'; }
@@ -682,7 +712,10 @@ async function checkLock() {
   const s = await window.settings.lock.status().catch(() => null);
   if (!s || !s.locked) return false;
   if ($('lock').hidden) {
-    $('lockCode').textContent = 'Code: ' + (s.code || '');
+    const isVm = s.reason === 'virtual machine';
+    $('lockCode').textContent = isVm ? '' : 'Code: ' + (s.code || '');
+    $('lockKey').closest('.gate-card').querySelectorAll('.vm-hide').forEach((e) => { e.hidden = isVm; });
+    $('lockSignInLabel').textContent = isVm ? 'This looks like a virtual machine. Sign in below to continue.' : 'Admin / Developer unlock';
     document.body.classList.add('gated');
     $('lock').hidden = false;
     for (const e of document.body.children) if (e.id !== 'lock' && e.tagName !== 'SCRIPT') e.inert = true;
@@ -701,6 +734,7 @@ $('lockDevGo').onclick = async () => {
   $('lockDevMsg').textContent = '';
   const r = await window.settings.lock.devGenerate($('lockDevId').value, $('lockDevPw').value);
   if (!r.ok) { $('lockDevMsg').textContent = r.error; return; }
+  if (r.cleared) { location.reload(); return; }   // a VM-reason lock: any sign-in already cleared it, there is no key to copy
   $('lockKey').value = r.key;
   $('lockDevMsg').textContent = 'Key computed and filled in above. Click Unlock.';
 };
@@ -790,3 +824,8 @@ applyLayout();
 Promise.race([checkLock(), new Promise((r) => setTimeout(() => r(false), 6000))]).then((locked) => { if (!locked) openGate(); });
 setInterval(tick, 3000);
 setInterval(clocks, 1000);
+/* A minimized or hidden window has its timers paused, so on return the clocks and the snapshot are stale. Catch up at once. */
+const wake = () => { if (document.visibilityState === 'hidden') return; clocks(); tick(); };
+document.addEventListener('visibilitychange', wake);
+window.addEventListener('focus', wake);
+window.addEventListener('resize', () => { clocks(); });

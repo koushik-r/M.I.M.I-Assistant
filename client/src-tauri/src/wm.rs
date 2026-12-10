@@ -59,6 +59,9 @@ fn local_base() -> PathBuf {
 
 pub fn default_data_dir() -> PathBuf { app_folder(&local_base()).join("data") }
 
+/// Whether the folder is, or sits inside, a git work tree. The Work Manager's own files never go into one.
+pub fn in_git_repo(p: &Path) -> bool { p.ancestors().any(|a| a.join(".git").exists()) }
+
 /// The variable that holds the token: the new name, or the old one if that is the only one this user has.
 pub fn pat_var() -> &'static str { if !userenv::exists(PAT_VAR) && userenv::exists(OLD_PAT_VAR) { OLD_PAT_VAR } else { PAT_VAR } }
 
@@ -517,7 +520,7 @@ pub struct WmConfig {
 fn defaults() -> Value {
     json!({ "orgUrl": "", "project": "", "auth": "pat", "environmentField": "Custom.AffectedEnvironment",
         "workItemTypes": ["User Story", "Story", "Defect", "Bug", "Issue"], "states": ["New", "Dev Queue", "Dev Doing", "Dev Testing"],
-        "workStates": ["New", "Dev Queue"], "priorityTypes": [], "priorityStates": [], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "ctxDescription": true, "ctxAcceptance": true, "ctxComments": false, "ctxLinks": false, "attachToContext": false, "attachTypes": ["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "json", "xml", "log", "eml"], "summaryName": "summary.txt", "summaryDir": "" })
+        "workStates": ["New", "Dev Queue"], "priorityTypes": [], "priorityStates": [], "reposDir": "", "dataDir": "", "onBlock": "continue", "pollMinutes": 300, "cardTimeout": 45, "openPr": false, "aiProvider": "claude", "copilotModel": "", "ctxDescription": true, "ctxAcceptance": true, "ctxComments": false, "ctxLinks": false, "attachToContext": false, "attachTypes": ["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "json", "xml", "log", "eml"], "summaryName": "summary.txt", "summaryDir": "" })
 }
 
 fn list(v: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -570,6 +573,12 @@ fn folder(v: &Value, what: &str) -> Result<String, String> {
     Ok(s)
 }
 
+fn data_folder(v: &Value) -> Result<String, String> {
+    let s = folder(v, "Data folder")?;
+    if !s.is_empty() && in_git_repo(Path::new(&s)) { return Err("Data folder must be outside any git repo: the Work Manager's own files (events, loop state, locks) must not land in your code. Leave it empty to use the app data folder.".into()); }
+    Ok(s)
+}
+
 pub fn validate(v: &Value) -> Result<Value, String> {
     let org = v["orgUrl"].as_str().unwrap_or("").trim().trim_end_matches('/').to_string();
     if !org.is_empty() && (org.len() > 200 || !Regex::new(r"(?i)^https://[^\s/]+(/[^\s/]+)?$").unwrap().is_match(&org)) {
@@ -580,12 +589,15 @@ pub fn validate(v: &Value) -> Result<Value, String> {
     let auth = match v["auth"].as_str() { Some(a @ ("pat" | "az")) => a, _ => return Err("Sign-in must be a token or Azure sign-in".into()) };
     let env = v["environmentField"].as_str().unwrap_or("").trim().to_string();
     if !env.is_empty() && !Regex::new(r"^[\w.\-]{1,100}$").unwrap().is_match(&env) { return Err("Environment field may only use letters, digits, . _ -".into()); }
+    let ai = match v["aiProvider"].as_str() { None | Some("") | Some("claude") => "claude", Some("copilot") => "copilot", _ => return Err("AI assistant must be Claude or Copilot".into()) };
+    let model = v["copilotModel"].as_str().unwrap_or("").trim().to_string();
+    if !Regex::new(r"^[\w.\-]{0,60}$").unwrap().is_match(&model) { return Err("Copilot model may only use letters, digits, . _ - (leave empty to let Copilot choose)".into()); }
     let on_block = match v["onBlock"].as_str() { Some(b @ ("continue" | "halt")) => b, _ => return Err("When a card needs you must be continue or halt".into()) };
     Ok(json!({ "orgUrl": org, "project": project, "auth": auth, "environmentField": env,
         "workItemTypes": list(&v["workItemTypes"], "Work item types")?, "states": list(&v["states"], "Fetched states")?, "workStates": list(&v["workStates"], "Worked-on states")?,
         "priorityTypes": opt_list(&v["priorityTypes"], "Priority work item types")?, "priorityStates": opt_list(&v["priorityStates"], "Priority states")?,
-        "reposDir": folder(&v["reposDir"], "Repos folder")?, "dataDir": folder(&v["dataDir"], "Data folder")?, "onBlock": on_block,
-        "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "ctxDescription": v["ctxDescription"] != false, "ctxAcceptance": v["ctxAcceptance"] != false, "ctxComments": v["ctxComments"] == true, "ctxLinks": v["ctxLinks"] == true,
+        "reposDir": folder(&v["reposDir"], "Repos folder")?, "dataDir": data_folder(&v["dataDir"])?, "onBlock": on_block,
+        "pollMinutes": int_in(&v["pollMinutes"], "Refresh interval", 1, 1440)?, "cardTimeout": int_in(&v["cardTimeout"], "Card timeout", 1, 1440)?, "openPr": v["openPr"] == true, "aiProvider": ai, "copilotModel": model, "ctxDescription": v["ctxDescription"] != false, "ctxAcceptance": v["ctxAcceptance"] != false, "ctxComments": v["ctxComments"] == true, "ctxLinks": v["ctxLinks"] == true,
         "attachToContext": v["attachToContext"] == true, "attachTypes": attach_types(&v["attachTypes"])?, "summaryName": summary_name(&v["summaryName"])?, "summaryDir": folder(&v["summaryDir"], "Summary folder")? }))
 }
 
@@ -596,6 +608,7 @@ fn to_file(c: &Value) -> Value {
             "wiql": { "work_item_types": c["workItemTypes"], "states": c["states"], "work_states": c["workStates"],
                 "priority_types": c["priorityTypes"], "priority_states": c["priorityStates"] } },
         "paths": { "data_dir": data, "claude_project_dir": c["reposDir"], "summary_name": c["summaryName"], "summary_dir": c["summaryDir"] },
+        "ai": { "provider": c["aiProvider"], "copilot_model": c["copilotModel"] },
         "queue": { "on_block": c["onBlock"], "poll_interval_minutes": c["pollMinutes"], "card_timeout_minutes": c["cardTimeout"], "open_pr": c["openPr"], "context": { "description": c["ctxDescription"], "acceptance": c["ctxAcceptance"], "comments": c["ctxComments"], "links": c["ctxLinks"],
             "attachments": c["attachToContext"], "attachment_types": c["attachTypes"] } },
     })
@@ -615,6 +628,7 @@ fn from_file(j: &Value) -> Value {
         "onBlock": if q["on_block"] == "halt" { "halt" } else { "continue" },
         "pollMinutes": pick(&q["poll_interval_minutes"], "pollMinutes"), "cardTimeout": pick(&q["card_timeout_minutes"], "cardTimeout"),
         "openPr": q["open_pr"] == true,
+        "aiProvider": if j["ai"]["provider"] == "copilot" { "copilot" } else { "claude" }, "copilotModel": j["ai"]["copilot_model"].as_str().unwrap_or(""),
         "ctxDescription": q["context"]["description"] != false, "ctxAcceptance": q["context"]["acceptance"] != false,
         "ctxComments": q["context"]["comments"] == true, "ctxLinks": q["context"]["links"] == true,
         "attachToContext": q["context"]["attachments"] == true, "attachTypes": pick(&q["context"]["attachment_types"], "attachTypes"),
@@ -635,7 +649,7 @@ impl WmConfig {
     fn raw(&self) -> Option<Value> { read_json(&self.file).or_else(|| read_json(&self.old_file)) }
     pub fn read(&self) -> Value { from_file(&self.raw().unwrap_or(Value::Null)) }
     pub fn data_dir(&self) -> PathBuf {
-        match self.read()["dataDir"].as_str() { Some(d) if !d.is_empty() => PathBuf::from(d), _ => default_data_dir() }
+        match self.read()["dataDir"].as_str() { Some(d) if !d.is_empty() && !in_git_repo(Path::new(d)) => PathBuf::from(d), _ => default_data_dir() }
     }
     pub fn missing(&self, pat_set: Option<bool>) -> Vec<&'static str> {
         let c = self.read();
@@ -806,6 +820,32 @@ impl Wm {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn data_folder_inside_a_repo_is_refused() {
+        let d = std::env::temp_dir().join(format!("wm-test-df-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("repo").join(".git")).unwrap();
+        assert!(data_folder(&json!(d.join("repo").join("x").to_string_lossy())).is_err());
+        assert!(data_folder(&json!(d.join("elsewhere").to_string_lossy())).is_ok());
+        assert_eq!(data_folder(&json!("")).unwrap(), "");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn ai_assistant_choice_is_saved_and_read_back() {
+        let mut v = from_file(&json!({}));
+        assert_eq!(v["aiProvider"], "claude");   // Claude until changed
+        v["aiProvider"] = json!("copilot"); v["copilotModel"] = json!(" gpt-5 ");
+        let ok = validate(&v).unwrap();
+        assert_eq!(to_file(&ok)["ai"]["provider"], "copilot");
+        let back = from_file(&to_file(&ok));
+        assert_eq!((back["aiProvider"].clone(), back["copilotModel"].clone()), (json!("copilot"), json!("gpt-5")));
+        v["aiProvider"] = json!("other");
+        assert!(validate(&v).is_err());
+        v["aiProvider"] = json!("copilot"); v["copilotModel"] = json!("a b");
+        assert!(validate(&v).is_err());
+    }
+
     #[test]
     fn attachments_switch_is_saved_and_read_back() {
         let mut v = from_file(&json!({}));

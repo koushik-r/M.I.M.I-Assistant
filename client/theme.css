@@ -311,7 +311,13 @@ body.gated #settingsLayer,body.gated #docsLayer{display:none!important}
 .modal-head h3{margin:3px 0 7px;font-size:19px;color:var(--text);overflow-wrap:anywhere}
 .mh-chips{display:flex;gap:6px;flex-wrap:wrap}
 .icon-close{width:32px;height:32px;padding:0;font-size:16px;flex:none}
-.modal-body{overflow:auto;padding:4px 18px 18px}
+.modal-tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid var(--border);overflow-x:auto;flex:none}
+.modal-tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);font:inherit;font-size:13px;padding:10px 12px;cursor:pointer;white-space:nowrap;display:flex;gap:6px;align-items:center}
+.modal-tab:hover{color:var(--text)}
+.modal-tab[aria-selected=true]{color:var(--text);border-bottom-color:var(--accent-strong);font-weight:600}
+.modal-tab .count{font-size:10px;background:var(--field);border:1px solid var(--border);border-radius:99px;padding:1px 6px;color:var(--muted)}
+.modal-body{overflow:auto;padding:4px 18px 18px;min-height:320px}
+.modal-body .prose{max-height:none}
 .modal-body .detail-card{position:static;gap:0}
 .msec{padding:14px 0;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
 .msec:last-child{border-bottom:0}

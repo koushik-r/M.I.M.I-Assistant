@@ -34,6 +34,9 @@ pub struct Config {
     pub repos: BTreeMap<String, RepoCfg>,
     pub base_repos: BTreeMap<String, RepoCfg>,
     pub claude_command: Vec<String>,
+    pub ai_provider: String,         // which assistant works the cards: claude (default) or copilot
+    pub copilot_command: Vec<String>,
+    pub copilot_model: String,       // empty = let Copilot choose
     pub allowed_tools: Vec<String>,
     pub disallowed_tools: Vec<String>,
     pub org_url: String,
@@ -68,9 +71,12 @@ pub struct Config {
 }
 
 impl Config {
+    /// Display name of the assistant doing the work.
+    pub fn ai_name(&self) -> &'static str { if self.ai_provider == "copilot" { "Copilot" } else { "Claude" } }
     pub fn ado_project_url(&self) -> String {
         if !self.org_url.is_empty() && !self.project.is_empty() {
-            format!("{}/{}", self.org_url, self.project)
+            // Encoded like the client's own fallback, so a project name with a space still gives a working link.
+            format!("{}/{}", self.org_url, self.project.trim().replace(' ', "%20"))
         } else {
             String::new()
         }
@@ -146,13 +152,18 @@ pub fn default_data_dir() -> PathBuf {
     app_folder(&base).join("data")
 }
 
+/// Whether the folder is, or sits inside, a git work tree.
+pub fn in_git_repo(p: &Path) -> bool { p.ancestors().any(|a| a.join(".git").exists()) }
+
+/// The configured data folder, unless it is inside a repo: the Work Manager's own files (events, loop state, locks, attachments) never go into a repo, so that falls back to app data.
+fn pick_data_dir(configured: &str) -> PathBuf {
+    let c = configured.trim();
+    if c.is_empty() || in_git_repo(Path::new(c)) { default_data_dir() } else { PathBuf::from(c) }
+}
+
 /// Where the Work Manager keeps its files, even when the full config cannot be loaded.
 pub fn guess_data_dir() -> PathBuf {
-    read_user_config().ok()
-        .and_then(|v| get(&v, &["paths", "data_dir"]).map(vstr))
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(default_data_dir)
+    pick_data_dir(&read_user_config().ok().and_then(|v| get(&v, &["paths", "data_dir"]).map(vstr)).unwrap_or_default())
 }
 
 pub const DEFAULT_SUMMARY_NAME: &str = "summary.txt";
@@ -303,7 +314,7 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
     if pat_name.len() > 40 || pat_name.is_empty() || !pat_name.replace('_', "").chars().all(|c| c.is_alphanumeric()) {
         bail!("azure_devops.pat_env_var must be the NAME of an environment variable (e.g. WORKMGMT_ADO_PAT), not the token itself. Save the token in Settings, not in this file");
     }
-    let data_dir = PathBuf::from(gs(&raw, &["paths", "data_dir"], &default_data_dir().to_string_lossy()));
+    let data_dir = pick_data_dir(&gs(&raw, &["paths", "data_dir"], ""));
     let watch = {
         let w = gs(&raw, &["paths", "companion_watch_file"], "");
         if w.is_empty() { data_dir.join("events.jsonl").to_string_lossy().into_owned() } else { w }
@@ -330,6 +341,9 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         repos: effective,
         base_repos: repos,
         claude_command: glist(&raw, &["claude", "command"], &["claude"]),
+        ai_provider: gs(&raw, &["ai", "provider"], "claude").to_lowercase(),
+        copilot_command: glist(&raw, &["copilot", "command"], &["copilot"]),
+        copilot_model: gs(&raw, &["ai", "copilot_model"], ""),
         allowed_tools: glist(&raw, &["claude", "allowed_tools"], DEFAULT_ALLOWED_TOOLS),
         disallowed_tools: glist(&raw, &["claude", "disallowed_tools"], DEFAULT_DISALLOWED_TOOLS),
         org_url: gs(&raw, &["azure_devops", "org_url"], "").trim_end_matches('/').to_string(),
@@ -362,6 +376,9 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
         open_pr: get(&raw, &["queue", "open_pr"]).and_then(|v| v.as_bool()).unwrap_or(false),
         data_dir,
     };
+    if !matches!(cfg.ai_provider.as_str(), "claude" | "copilot") {
+        bail!("ai.provider must be claude or copilot");
+    }
     if !matches!(cfg.queue_mode.as_str(), "auto" | "manual") {
         bail!("queue.mode must be auto or manual");
     }
@@ -411,6 +428,22 @@ pub fn load_config(path: Option<&str>, strict: bool) -> Result<Config> {
     }
     std::fs::create_dir_all(&cfg.data_dir)?;
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod data_dir_tests {
+    use super::*;
+    #[test]
+    fn data_never_goes_into_a_repo() {
+        let d = std::env::temp_dir().join(format!("wm-test-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("repo").join(".git")).unwrap();
+        std::fs::create_dir_all(d.join("plain")).unwrap();
+        assert_eq!(pick_data_dir(&d.join("repo").join("sub").to_string_lossy()), default_data_dir());
+        assert_eq!(pick_data_dir(&d.join("plain").to_string_lossy()), d.join("plain"));
+        assert_eq!(pick_data_dir(""), default_data_dir());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 #[cfg(test)]

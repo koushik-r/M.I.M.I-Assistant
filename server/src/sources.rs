@@ -161,7 +161,22 @@ pub fn build_info(f: &Value, relations: Option<&Value>, comments: &[Value]) -> S
         "text": crate::util::head_chars(&html_to_text(&c.get("text").map(vstr).unwrap_or_default()), 800),
     })).collect();
     let cap = |v: Vec<Value>, n: usize| -> Vec<Value> { v.into_iter().take(n).collect() };
+    // More of what the board card shows. Only fields that have a value are kept, so a Bug and a Story each show their own.
+    let extra: Vec<Value> = [
+        ("Story points", "Microsoft.VSTS.Scheduling.StoryPoints"), ("Effort", "Microsoft.VSTS.Scheduling.Effort"), ("Size", "Microsoft.VSTS.Scheduling.Size"),
+        ("Original estimate", "Microsoft.VSTS.Scheduling.OriginalEstimate"), ("Completed work", "Microsoft.VSTS.Scheduling.CompletedWork"), ("Remaining work", "Microsoft.VSTS.Scheduling.RemainingWork"),
+        ("Severity", "Microsoft.VSTS.Common.Severity"), ("Risk", "Microsoft.VSTS.Common.Risk"), ("Value area", "Microsoft.VSTS.Common.ValueArea"),
+        ("Business value", "Microsoft.VSTS.Common.BusinessValue"), ("Time criticality", "Microsoft.VSTS.Common.TimeCriticality"),
+        ("Start date", "Microsoft.VSTS.Scheduling.StartDate"), ("Target date", "Microsoft.VSTS.Scheduling.TargetDate"), ("Due date", "Microsoft.VSTS.Scheduling.DueDate"),
+        ("State changed", "System.StateChangeDate"), ("Activated", "Microsoft.VSTS.Common.ActivatedDate"), ("Resolved", "Microsoft.VSTS.Common.ResolvedDate"), ("Closed", "Microsoft.VSTS.Common.ClosedDate"),
+        ("Resolved reason", "Microsoft.VSTS.Common.ResolvedReason"), ("Found in", "Microsoft.VSTS.Build.FoundIn"), ("Integration build", "Microsoft.VSTS.Build.IntegrationBuild"),
+        ("Board column", "System.BoardColumn"), ("Revision", "System.Rev"),
+    ].iter().filter_map(|(label, key)| {
+        let v = jstr(f, key);
+        if v.trim().is_empty() { None } else { Some(json!([label, crate::util::head_chars(&v, 200)])) }
+    }).collect();
     json!({
+        "extra": extra,
         "tags": jstr(f, "System.Tags"), "priority": f.get("Microsoft.VSTS.Common.Priority").cloned().unwrap_or(Value::Null),
         "area": jstr(f, "System.AreaPath"), "iteration": jstr(f, "System.IterationPath"),
         "assigned_to": who(f.get("System.AssignedTo")), "created_by": who(f.get("System.CreatedBy")),

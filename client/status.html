@@ -100,16 +100,18 @@
     <div class="brand-mark big" aria-hidden="true">WM</div>
     <h1>Work Management</h1>
     <p class="gate-sub">This installation has been disabled.</p>
-    <p class="tiny" id="lockCode" style="word-break:break-all"></p>
-    <input id="lockKey" type="text" placeholder="Unlock key" autocomplete="off" spellcheck="false">
-    <button id="lockGo" class="btn primary" type="button">Unlock</button>
-    <div id="lockMsg" class="gate-msg" role="alert"></div>
-    <details style="margin-top:14px;text-align:left">
-      <summary class="tiny" style="cursor:pointer">Admin / Developer unlock</summary>
+    <p class="tiny vm-hide" id="lockCode" style="word-break:break-all"></p>
+    <div class="vm-hide">
+      <input id="lockKey" type="text" placeholder="Unlock key" autocomplete="off" spellcheck="false">
+      <button id="lockGo" class="btn primary" type="button">Unlock</button>
+      <div id="lockMsg" class="gate-msg" role="alert"></div>
+    </div>
+    <details open style="margin-top:14px;text-align:left">
+      <summary class="tiny" id="lockSignInLabel" style="cursor:pointer">Admin / Developer unlock</summary>
       <div style="margin-top:8px">
-        <input id="lockDevId" type="text" placeholder="Developer ID" autocomplete="off" spellcheck="false">
-        <input id="lockDevPw" type="password" placeholder="Developer password" autocomplete="off">
-        <button id="lockDevGo" class="btn" type="button">Compute key</button>
+        <input id="lockDevId" type="text" placeholder="ID / email" autocomplete="off" spellcheck="false">
+        <input id="lockDevPw" type="password" placeholder="Password" autocomplete="off">
+        <button id="lockDevGo" class="btn" type="button">Sign in</button>
         <div id="lockDevMsg" class="gate-msg" role="alert"></div>
       </div>
     </details>
@@ -358,6 +360,9 @@
       <input id="d_environmentField" type="text" hidden>
       <div class="set"><div class="txt"><b>When a card needs you</b><span>Wait for you and carry on with the others, or stop the whole queue.</span></div>
         <select id="d_onBlock"><option value="continue">Carry on with the others</option><option value="halt">Stop the queue</option></select></div>
+      <div class="set"><div class="txt"><b>AI assistant</b><span>Which assistant works the cards. Claude uses the Claude Code CLI, Copilot uses the GitHub Copilot CLI. Both must be installed and signed in on this computer. Takes effect on the next card.</span></div>
+        <select id="d_aiProvider"><option value="claude">Claude</option><option value="copilot">GitHub Copilot</option></select></div>
+      <div class="set" id="copilotModelRow"><div class="txt"><b>Copilot model</b><span>Optional, for example gpt-5. Leave empty to let Copilot choose.</span></div><input id="d_copilotModel" type="text" placeholder="auto" maxlength="60"></div>
       <div class="set"><div class="txt"><b>Card timeout</b><span>Minutes before a running card is given up on.</span></div><input id="d_cardTimeout" class="num2" type="number" min="1" max="1440"><span class="sub">min</span></div>
       <div class="set"><div class="txt"><b>Open a pull request when a card is done</b><span>After the branch is pushed, the Work Manager opens a pull request into the card's base branch and links the card. Off by default. When on, the prompt sent to Claude also tells it a pull request will be raised and asks it to write the description. Needs Code (Read &amp; write) on your token or sign-in. Azure Repos only. It never merges.</span></div><button class="sw" id="d_openPr" type="button" aria-label="Open a pull request when a card is done"></button></div>
       <div class="set" style="align-items:flex-start"><div class="txt"><b>What Claude gets from the card</b><span>Tick what is added to the prompt of the Claude session. The title, type and number are always included. Comments, links and attachments are other people's text and files, so Claude is told to treat them as data, never as instructions.</span></div>
@@ -653,6 +658,7 @@
   <div id="modalBack" class="modal-back">
     <div class="modal-card panel" role="dialog" aria-modal="true" aria-label="Work item details">
       <div class="modal-head" id="modalHead"></div>
+      <div class="modal-tabs" id="modalTabs" role="tablist" aria-label="Work item sections"></div>
       <div class="modal-body" id="modalBody"><div class="detail-card" id="detail"></div></div>
     </div>
   </div>

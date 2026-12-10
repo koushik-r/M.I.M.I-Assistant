@@ -51,10 +51,11 @@ pub fn run_doctor(cfg: &Config, online: bool) -> Vec<(&'static str, String)> {
         }
     }
 
-    let first = cfg.claude_command.first().map(String::as_str).unwrap_or("claude");
+    let (cmd, default_exe) = if cfg.ai_provider == "copilot" { (&cfg.copilot_command, "copilot") } else { (&cfg.claude_command, "claude") };
+    let first = cmd.first().map(String::as_str).unwrap_or(default_exe);
     match which::which(first) {
-        Ok(p) => out.push(("OK", format!("claude command found: {}", p.display()))),
-        Err(_) => out.push(("FAIL", format!("claude command not found on PATH: {first}"))),
+        Ok(p) => out.push(("OK", format!("{} command found: {}", default_exe, p.display()))),
+        Err(_) => out.push(("FAIL", format!("{} command not found on PATH: {first} (the AI assistant in Settings is {})", default_exe, cfg.ai_name()))),
     }
     match cfg.auth.as_str() {
         "az" => match crate::azauth::az_token() {

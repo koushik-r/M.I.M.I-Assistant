@@ -15,8 +15,26 @@ static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
 fn session_file(id: &str) -> Option<PathBuf> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return None; }
     let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()?;
-    let root = PathBuf::from(home).join(".claude").join("projects");
-    std::fs::read_dir(root).ok()?.filter_map(|e| e.ok()).map(|e| e.path().join(format!("{id}.jsonl"))).find(|p| p.is_file())
+    let home = PathBuf::from(home);
+    let claude = std::fs::read_dir(home.join(".claude").join("projects")).ok().and_then(|d| d.filter_map(|e| e.ok()).map(|e| e.path().join(format!("{id}.jsonl"))).find(|p| p.is_file()));
+    // Copilot keeps each session in its own folder.
+    claude.or_else(|| Some(home.join(".copilot").join("session-state").join(id).join("events.jsonl")).filter(|p| p.is_file()))
+}
+
+/// What Copilot calls a tool, mapped to the names used above so one description serves both. None = not worth listing.
+fn copilot_tool(name: &str, a: &Value) -> Option<(&'static str, Value)> {
+    let path = ["path", "file_path", "filePath"].iter().find_map(|k| a.get(*k).and_then(Value::as_str)).unwrap_or("");
+    let p = serde_json::json!({"file_path": path, "command": a.get("command").and_then(Value::as_str).unwrap_or(""), "pattern": a.get("pattern").and_then(Value::as_str).unwrap_or("")});
+    Some(match name.to_lowercase().as_str() {
+        "powershell" | "bash" | "shell" | "sh" | "cmd" => ("Bash", p),
+        "edit" | "str_replace" | "str_replace_editor" | "apply_patch" | "multiedit" => ("Edit", p),
+        "create" | "write" => ("Write", p),
+        "view" | "read" | "cat" => ("Read", p),
+        "grep" | "rg" | "search" => ("Grep", p),
+        "glob" | "find" | "ls" => ("Glob", p),
+        "report_intent" | "task_complete" | "update_todo" | "todo" | "sql" | "store_memory" | "ask_user" | "read_powershell" | "read_bash" | "stop_powershell" | "stop_bash" | "write_powershell" | "write_bash" => return None,
+        _ => ("Other", p),
+    })
 }
 
 /// The last two folders and the file name, so a long path stays readable.
@@ -52,6 +70,16 @@ fn parse(text: &str) -> Vec<String> {
     };
     for line in text.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["type"] == "tool.execution_start" {
+            let raw = v["data"]["toolName"].as_str().unwrap_or("");
+            let Some((name, input)) = copilot_tool(raw, &v["data"]["arguments"]) else { continue };
+            let name = if name == "Other" { raw } else { name };
+            match describe(name, &input) {
+                None => { if matches!(name, "Read" | "Grep" | "Glob" | "LS") { looked += 1; } }
+                Some(l) => { flush(&mut out, &mut looked); out.push(l); }
+            }
+            continue;
+        }
         if v["type"] != "assistant" { continue; }
         for item in v["message"]["content"].as_array().into_iter().flatten() {
             if item["type"] != "tool_use" { continue; }
@@ -123,6 +151,22 @@ fn parse_live(text: &str) -> Vec<Value> {
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
         let content = &v["message"]["content"];
         match v["type"].as_str() {
+            Some("user.message") => {
+                let t = v["data"]["content"].as_str().unwrap_or("");
+                if t.trim().is_empty() { continue; }
+                if first_user { first_user = false; out.push(serde_json::json!({"who": "start", "text": "Card sent to Copilot"})); continue; }
+                if let Some(a) = answer_of(t) { out.push(serde_json::json!({"who": "you", "text": clip(&a, 1500)})); }
+            }
+            Some("assistant.message") => {
+                let t = v["data"]["content"].as_str().unwrap_or("");
+                if !t.trim().is_empty() { out.push(serde_json::json!({"who": "claude", "text": clip(t, 1500)})); }
+            }
+            Some("tool.execution_start") => {
+                let raw = v["data"]["toolName"].as_str().unwrap_or("");
+                if let Some((name, input)) = copilot_tool(raw, &v["data"]["arguments"]) {
+                    out.push(serde_json::json!({"who": "tool", "text": tool_line(if name == "Other" { raw } else { name }, &input)}));
+                }
+            }
             Some("user") => {
                 let t = match content {
                     Value::String(s) => s.clone(),
@@ -173,6 +217,15 @@ fn parse_usage(text: &str) -> Value {
     let mut loose: [u64; 4] = [0; 4];
     for line in text.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["type"] == "session.usage_record" {
+            let u = &v["data"]["usage"];
+            let n = |k: &str| u[k].as_u64().unwrap_or(0);
+            // Copilot's input count already includes what was served from the cache
+            let cached = n("cacheReadTokens") + n("cacheWriteTokens");
+            let id = v["id"].as_str().unwrap_or("").to_string();
+            by_msg.insert(if id.is_empty() { format!("c{}", by_msg.len()) } else { id }, [n("inputTokens").saturating_sub(cached), 0, cached, n("outputTokens")]);
+            continue;
+        }
         if v["type"] != "assistant" { continue; }
         let u = &v["message"]["usage"];
         if !u.is_object() { continue; }
@@ -243,6 +296,23 @@ mod tests {
         ].join("\n");
         let u = parse_usage(&t);
         assert_eq!((u["input"].as_u64(), u["output"].as_u64(), u["total"].as_u64(), u["cached"].as_u64()), (Some(223), Some(47), Some(270), Some(210)));
+    }
+    #[test]
+    fn reads_a_copilot_session() {
+        let t = [
+            r#"{"type":"user.message","data":{"content":"the card"}}"#,
+            r#"{"type":"tool.execution_start","data":{"toolName":"view","arguments":{"path":"C:/r/a.rs"}}}"#,
+            r#"{"type":"tool.execution_start","data":{"toolName":"powershell","arguments":{"command":"git status"}}}"#,
+            r#"{"type":"tool.execution_start","data":{"toolName":"report_intent","arguments":{}}}"#,
+            r#"{"type":"session.usage_record","id":"u1","data":{"usage":{"inputTokens":100,"outputTokens":5,"cacheReadTokens":60,"cacheWriteTokens":0}}}"#,
+            r#"{"type":"assistant.message","data":{"content":"Which one?"}}"#,
+            r#"{"type":"user.message","data":{"content":"x <answer>Use first.</answer>"}}"#,
+        ].join("\n");
+        assert_eq!(parse(&t), vec!["Looked through the code (1 read/search step)", "Ran: git status"]);
+        let who: Vec<String> = parse_live(&t).iter().map(|x| x["who"].as_str().unwrap().to_string()).collect();
+        assert_eq!(who, ["start", "tool", "tool", "claude", "you"]);
+        let u = parse_usage(&t);
+        assert_eq!((u["input"].as_u64(), u["output"].as_u64(), u["cached"].as_u64()), (Some(100), Some(5), Some(60)));
     }
     #[test]
     fn rejects_odd_session_ids() {

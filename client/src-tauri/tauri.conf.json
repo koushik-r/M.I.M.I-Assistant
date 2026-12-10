@@ -4,7 +4,8 @@
   "version": "1.2.3",
   "identifier": "local.workmanagement.app",
   "build": {
-    "frontendDist": "../web"
+    "frontendDist": "../web",
+    "beforeBundleCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../../scripts/set-self-hash.ps1"
   },
   "app": {
     "withGlobalTauri": true,
@@ -45,7 +46,8 @@
       }
     },
     "resources": {
-      "../../server/target/release/work-manager.exe": "work-manager.exe"
+      "../../server/target/release/work-manager.exe": "work-manager.exe",
+      "self.sha256": "self.sha256"
     }
   }
 }

@@ -174,7 +174,7 @@ $('pollSave').onclick = async () => {
 
 /* ---------- Work Manager settings: Azure DevOps sign-in, folders, work items ---------- */
 const DF = { orgUrl: 'd_orgUrl', project: 'd_project', reposDir: 'd_reposDir', dataDir: 'd_dataDir', workItemTypes: 'd_workItemTypes', states: 'd_states', priorityTypes: 'd_priorityTypes', priorityStates: 'd_priorityStates', attachTypes: 'd_attachTypes',
-  workStates: 'd_workStates', environmentField: 'd_environmentField', onBlock: 'd_onBlock', cardTimeout: 'd_cardTimeout', summaryName: 'd_summaryName', summaryDir: 'd_summaryDir' };
+  workStates: 'd_workStates', environmentField: 'd_environmentField', onBlock: 'd_onBlock', aiProvider: 'd_aiProvider', copilotModel: 'd_copilotModel', cardTimeout: 'd_cardTimeout', summaryName: 'd_summaryName', summaryDir: 'd_summaryDir' };
 const LISTS = ['workItemTypes', 'states', 'workStates', 'priorityTypes', 'priorityStates', 'attachTypes'];
 let wmDirty = false, dAuth = 'pat', dPr = false;
 const dmsg = (text, cls = 'ok') => { $('dMsg').className = 'msg ' + cls; $('dMsg').textContent = text; };
@@ -183,7 +183,7 @@ function fillWm() {
   for (const [k, id] of Object.entries(DF)) $(id).value = LISTS.includes(k) ? (v[k] || []).join(', ') : (v[k] ?? '');
   dAuth = v.auth; dPr = !!v.openPr; renderPr();
   for (const [id, key, dflt] of CTX) $(id).checked = v[key] === undefined ? dflt : !!v[key];
-  showAttachTypes();
+  showAttachTypes(); showCopilotModel();
   drawPickers();
   if (!board.auto && v.orgUrl && v.project) { board.auto = true; fetchBoard(false, true); }   // once per window, so the lists are ready without a click
   $('d_summaryPreset').value = SUMMARY_PRESETS.some((p) => p[0] === $('d_summaryName').value) ? $('d_summaryName').value : '';
@@ -194,6 +194,8 @@ function renderPr() { $('d_openPr').className = 'sw' + (dPr ? ' on' : ''); }
 $('d_openPr').onclick = () => { dPr = !dPr; wmDirty = true; renderPr(); };
 /* what Claude gets from the card: checkboxes (description and acceptance criteria are on unless unticked) */
 const CTX = [['c_description', 'ctxDescription', true], ['c_acceptance', 'ctxAcceptance', true], ['c_links', 'ctxLinks', false], ['c_comments', 'ctxComments', false], ['c_attach', 'attachToContext', false]];
+function showCopilotModel() { $('copilotModelRow').hidden = $('d_aiProvider').value !== 'copilot'; }
+$('d_aiProvider').addEventListener('change', showCopilotModel);
 function showAttachTypes() { $('attachTypesRow').hidden = !$('c_attach').checked; }
 for (const [id] of CTX) $(id).addEventListener('change', () => { wmDirty = true; showAttachTypes(); });
 function authRows() {

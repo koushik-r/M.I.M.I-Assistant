@@ -148,27 +148,83 @@ pub fn session_name(card: &CardRow) -> String {
     crate::util::head_chars(&format!("Card {} {}: {}", card.number, card.ty, title), 90)
 }
 
+/// Claude-style tool patterns that Copilot can enforce, written the way Copilot wants them (`shell(git push:*)`).
+/// Patterns with a wildcard in the middle (`git -C * push*`) have no Copilot form; their plain `git push` twin is denied instead.
+pub fn copilot_denies(disallowed: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for p in disallowed {
+        let Some(inner) = p.strip_prefix("Bash(").and_then(|x| x.strip_suffix(')')) else { continue };
+        let inner = inner.trim_end_matches('*').trim_end();
+        if inner.contains('*') { continue; }   // `git -C * push` is covered by `git push`
+        let d = format!("shell({inner}:*)");
+        if !out.contains(&d) { out.push(d); }
+    }
+    out
+}
+
+/// Pulls the answer, session id and failure out of Copilot's JSON-lines output (`--output-format json`).
+fn read_copilot(out: &str, fallback_id: &str) -> Result<ClaudeResult, ClaudeError> {
+    let (mut text, mut sid, mut exit, mut err) = (None::<String>, String::new(), 0i64, String::new());
+    for line in out.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        match v["type"].as_str() {
+            Some("assistant.message") => {
+                let c = v["data"]["content"].as_str().unwrap_or("");
+                if !c.trim().is_empty() { text = Some(c.to_string()); }
+            }
+            Some("result") => {
+                exit = v["exitCode"].as_i64().unwrap_or(0);
+                if let Some(id) = v["sessionId"].as_str() { sid = id.to_string(); }
+            }
+            Some("session.error") => { err = v["data"]["message"].as_str().unwrap_or("").to_string(); }
+            _ => {}
+        }
+    }
+    if exit != 0 || (text.is_none() && !err.is_empty()) {
+        let why = if err.is_empty() { format!("exit code {exit}") } else { err };
+        return Err(ClaudeError::Failed(format!("copilot reported an error: {}", crate::util::head_chars(&why, 300))));
+    }
+    let Some(text) = text else { return Err(ClaudeError::Failed("copilot gave no answer".into())) };
+    Ok(ClaudeResult { text, session_id: if sid.is_empty() { fallback_id.to_string() } else { sid } })
+}
+
+/// Runs one turn of the chosen assistant (Settings > Work Manager > AI assistant). The name is kept from when Claude was the only one.
 pub fn run_claude(cfg: &Config, prompt: &str, session_id: &str, name: Option<&str>, stop_file: &Path, resume: bool, add_dirs: &[std::path::PathBuf]) -> Result<ClaudeResult, ClaudeError> {
     use ClaudeError::*;
+    let copilot = cfg.ai_provider == "copilot";
+    let who = cfg.ai_name().to_lowercase();
     let _ = std::fs::remove_file(stop_file); // a stale click from an earlier run must not kill this one
-    let first = cfg.claude_command.first().cloned().unwrap_or_else(|| "claude".into());
+    let (command, default_exe) = if copilot { (&cfg.copilot_command, "copilot") } else { (&cfg.claude_command, "claude") };
+    let first = command.first().cloned().unwrap_or_else(|| default_exe.into());
     let exe = which::which(&first).map(|p| p.to_string_lossy().into_owned()).unwrap_or(first);
     let mut cmd = Command::new(exe);
-    cmd.args(cfg.claude_command.iter().skip(1));
-    cmd.args(["-p", "--output-format", "json"]);
-    cmd.args(if resume { ["--resume", session_id] } else { ["--session-id", session_id] });
-    if let (Some(n), false) = (name, resume) {
-        cmd.args(["--name", n]);
+    cmd.args(command.iter().skip(1));
+    if copilot {
+        // The prompt goes in on stdin (a card can be longer than a command line allows). Unattended runs need tools pre-approved;
+        // the deny list always wins over that, and addresses and paths outside the repos folder stay unapproved, so they are refused.
+        cmd.args(["--output-format", "json", "--allow-all-tools"]);
+        cmd.args(if resume { ["--resume", session_id] } else { ["--session-id", session_id] });
+        if let (Some(n), false) = (name, resume) { cmd.args(["-n", n]); }
+        if !cfg.copilot_model.is_empty() { cmd.args(["--model", &cfg.copilot_model]); }
+        for d in add_dirs { cmd.arg("--add-dir").arg(d); }
+        for d in copilot_denies(&cfg.disallowed_tools) { cmd.arg(format!("--deny-tool={d}")); }
+        cmd.arg(format!("--secret-env-vars={}", cfg.pat_env_var));
+    } else {
+        cmd.args(["-p", "--output-format", "json"]);
+        cmd.args(if resume { ["--resume", session_id] } else { ["--session-id", session_id] });
+        if let (Some(n), false) = (name, resume) {
+            cmd.args(["--name", n]);
+        }
+        for d in add_dirs { cmd.arg("--add-dir").arg(d); }   // the folder with this card's attachments, so Claude may read them
+        cmd.args([
+            "--permission-mode", "acceptEdits",
+            "--allowed-tools", &cfg.allowed_tools.join(","),
+            "--disallowed-tools", &cfg.disallowed_tools.join(","),
+        ]);
     }
-    for d in add_dirs { cmd.arg("--add-dir").arg(d); }   // the folder with this card's attachments, so Claude may read them
-    cmd.args([
-        "--permission-mode", "acceptEdits",
-        "--allowed-tools", &cfg.allowed_tools.join(","),
-        "--disallowed-tools", &cfg.disallowed_tools.join(","),
-    ]);
     cmd.current_dir(&cfg.claude_project_dir);
-    cmd.env_remove(&cfg.pat_env_var); // never hand the PAT to Claude
-    let mut run = Running::spawn(&mut cmd, Some(prompt.to_string())).map_err(|e| Failed(format!("could not start claude: {e}")))?;
+    cmd.env_remove(&cfg.pat_env_var); // never hand the PAT to the assistant
+    let mut run = Running::spawn(&mut cmd, Some(prompt.to_string())).map_err(|e| Failed(format!("could not start {who}: {e}")))?;
     let deadline = Instant::now() + Duration::from_secs(cfg.card_timeout_minutes as u64 * 60);
     match run.wait(deadline, || stop_file.exists()) {
         Waited::Aborted => {
@@ -184,8 +240,9 @@ pub fn run_claude(cfg: &Config, prompt: &str, session_id: &str, name: Option<&st
             let (out, err) = run.output();
             if code != 0 {
                 let msg = if err.trim().is_empty() { out } else { err };
-                return Err(Failed(format!("claude exited {code}: {}", crate::util::tail_chars(msg.trim(), 300))));
+                return Err(Failed(format!("{who} exited {code}: {}", crate::util::tail_chars(msg.trim(), 300))));
             }
+            if copilot { return read_copilot(&out, session_id); }
             let data: serde_json::Value = serde_json::from_str(&out).map_err(|_| Failed("claude output was not valid JSON".into()))?;
             if data.get("is_error").and_then(|v| v.as_bool()).unwrap_or(false) {
                 let r = data.get("result").map(crate::config::vstr).unwrap_or_default();
@@ -245,6 +302,21 @@ pub fn parse_reply(text: &str) -> Option<Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copilot_gets_the_same_denials_in_its_own_words() {
+        let d: Vec<String> = ["Bash(git push*)", "Bash(git -C * push*)", "WebFetch", "Bash(curl*)", "Bash(git branch -D*)"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(copilot_denies(&d), ["shell(git push:*)", "shell(curl:*)", "shell(git branch -D:*)"]);
+    }
+
+    #[test]
+    fn reads_copilot_output() {
+        let ok = [r#"{"type":"assistant.message","data":{"content":"","toolRequests":[{}]}}"#, r#"{"type":"assistant.message","data":{"content":"REPO: x\nSTATUS: DONE"}}"#, r#"{"type":"result","sessionId":"abc","exitCode":0}"#].join("\n");
+        let r = read_copilot(&ok, "fallback").unwrap();
+        assert_eq!((r.text.as_str(), r.session_id.as_str()), ("REPO: x\nSTATUS: DONE", "abc"));
+        assert!(read_copilot(r#"{"type":"result","exitCode":1}"#, "f").is_err());
+        assert!(read_copilot("", "f").is_err());
+    }
 
     #[test]
     fn the_card_text_follows_the_checkboxes() {
