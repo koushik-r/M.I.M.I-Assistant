@@ -116,7 +116,20 @@
   </div>
 </div>
 <div id="gate" class="gate">
-  <form class="gate-card" id="gateForm" autocomplete="off">
+  <div class="gate-card" id="gateOffline" role="alert" hidden>
+    <div class="brand-mark big" aria-hidden="true">WM</div>
+    <svg class="off-icon" width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8a15 15 0 0 0-10-3.8M5 12.9a10 10 0 0 1 3.2-2M19 12.9a10 10 0 0 0-4.4-2.5M8.5 16.4a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r=".8"/><path d="M3 3l18 18"/></svg>
+    <h1>No internet connection</h1>
+    <p class="gate-sub">Connect to the internet to sign in. This screen continues by itself once you are online.</p>
+    <button id="gRetry" class="btn primary" type="button">Try again</button>
+    <div id="gOffMsg" class="gate-msg" role="status"></div>
+  </div>
+  <div class="gate-card" id="gateChecking" role="status">
+    <div class="brand-mark big" aria-hidden="true">WM</div>
+    <h1>Work Management</h1>
+    <p class="gate-sub">Checking your internet connection… <b id="gTimer">0s</b></p>
+  </div>
+  <form class="gate-card" id="gateForm" autocomplete="off" hidden>
     <div class="brand-mark big" aria-hidden="true">WM</div>
     <h1>Work Management</h1>
     <div id="gateTabs" class="gate-tabs" hidden><button type="button" id="gtIn" class="sel">Sign in</button><button type="button" id="gtNew">Create account</button></div>

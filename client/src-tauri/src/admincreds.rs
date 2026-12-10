@@ -2,6 +2,6 @@
 // and password. The plain ID and password are never stored. While these are empty, Admin mode can
 // never be unlocked. Admin is narrower than Developer: it can delete app data and unlock this
 // computer (sentinel.rs), nothing else -- it never sees Music, the Companion or collage view.
-pub const SALT: &str = "6b696f17955ed4e356a0470ac88de90b";
-pub const ID_HASH: &str = "3352c1c77ec29e7fb08abdab4d7f9cbf6ae2d9ef03cdb90ae472b4bd211df56b";
-pub const PW_HASH: &str = "f4f5e105635eecd08a7e4e655b1d9ee642676fd6fc708ad3543c038643a8c209";
+pub const SALT: &str = "06c7569db1fff727439f26b7a3538243";
+pub const ID_HASH: &str = "c0324837c15e0a5b450e7ecc542f7a25b7d2253654404d9a424a543ecc4dcde8";
+pub const PW_HASH: &str = "6b22695d0be16a1b408ce22c1f6f4ce44b9c09d5da41a9327599888068febc82";

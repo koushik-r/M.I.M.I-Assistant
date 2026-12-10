@@ -4,7 +4,14 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
-## Unreleased
+## 1.2.3 (2026-12-10)
+
+### Sign-in
+- **Sign-in at every start.** The app no longer restores an earlier sign-in: the first screen is always the sign-in.
+- **No internet, no sign-in.** The sign-in screen first checks the connection (a running timer shows it is working). While the computer is offline it shows *No internet connection* with a **Try again** button instead of the form, and carries on by itself when the connection returns. The check reads Windows' own network status, so it answers at once and sends nothing. Signing in and creating an account are also refused while offline.
+- **Create account is offered only until the one user account exists.**
+- **New Admin sign-in** ID and password for this build.
+- Fixed a start-up error in the Work Manager window (the Settings tabs were treated as service tabs) that stopped the page from starting.
 
 ### Privacy
 - **Screenshot and screen-share proof.** Every window of the app, the Companion included, is hidden from screenshots and screen sharing. It is on by default; the developer can turn it off in Settings, General, **Privacy** (Developer mode only).

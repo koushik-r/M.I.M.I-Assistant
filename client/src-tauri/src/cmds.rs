@@ -679,6 +679,7 @@ pub fn session_get(w: WebviewWindow, ctx: C) -> Value { if is_status_raw(&w) { s
 #[tauri::command]
 pub fn sign_in(w: WebviewWindow, ctx: C, id: String, password: String) -> Value {
     if !is_status_raw(&w) { return json!({ "ok": false, "error": NOPE }); }
+    if !online() { return json!({ "ok": false, "error": OFFLINE }); }
     let role = match crate::unlock::sign_in(&crate::user_dir(), &id, &password) {
         Ok(role) => role,
         Err(e) => return json!({ "ok": false, "error": e }),
@@ -688,7 +689,6 @@ pub fn sign_in(w: WebviewWindow, ctx: C, id: String, password: String) -> Value 
         crate::unlock::Role::Admin => { ctx.set_user_in(false); ctx.set_dev_mode(false); ctx.set_admin_mode(true); }
         crate::unlock::Role::User => { ctx.set_dev_mode(false); ctx.set_admin_mode(false); ctx.set_user_in(true); }
     }
-    crate::unlock::save_session(&crate::user_dir(), role);
     json!({ "ok": true, "session": session_json(&ctx) })
 }
 
@@ -696,9 +696,9 @@ pub fn sign_in(w: WebviewWindow, ctx: C, id: String, password: String) -> Value 
 #[tauri::command]
 pub fn create_account(w: WebviewWindow, ctx: C, name: String, password: String) -> Value {
     if !is_status_raw(&w) || crate::unlock::signed_in() { return json!({ "ok": false, "error": NOPE }); }
+    if !online() { return json!({ "ok": false, "error": OFFLINE }); }
     if let Err(e) = crate::unlock::create_account(&crate::user_dir(), &name, &password) { return json!({ "ok": false, "error": e }); }
     ctx.set_user_in(true);
-    crate::unlock::save_session(&crate::user_dir(), crate::unlock::Role::User);
     json!({ "ok": true, "session": session_json(&ctx) })
 }
 
@@ -721,6 +721,38 @@ pub fn user_save(w: WebviewWindow, ctx: C, name: String, password: String) -> Va
 }
 
 /* ===================== the self-lock screen: shown instead of everything else while locked ===================== */
+
+const OFFLINE: &str = "No internet connection. Connect to the internet to sign in.";
+static NET: Mutex<Option<(std::time::Instant, bool)>> = Mutex::new(None);
+
+/// Whether this computer is on the internet, read from Windows' own network status (the one behind the taskbar's
+/// "No internet" icon). Nothing is sent and nothing is waited for: it answers at once. Wi-Fi or a LAN with no
+/// internet counts as offline. Only if Windows cannot say does it try a quick connection to a public server.
+fn probe_online() -> bool {
+    use windows_sys::Win32::Networking::WinSock::{NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintInternetAccess};
+    let mut hint: NL_NETWORK_CONNECTIVITY_HINT = unsafe { std::mem::zeroed() };
+    // 0 = success. Levels: 0 unknown, 1 none, 2 local network only, 3 internet, 4 internet behind a sign-in page or limit.
+    if unsafe { windows_sys::Win32::NetworkManagement::IpHelper::GetNetworkConnectivityHint(&mut hint) } == 0 && hint.ConnectivityLevel != 0 {
+        return hint.ConnectivityLevel >= NetworkConnectivityLevelHintInternetAccess;
+    }
+    use std::net::{SocketAddr, TcpStream};
+    let addr: SocketAddr = ([1, 1, 1, 1], 443).into();
+    TcpStream::connect_timeout(&addr, Duration::from_millis(1000)).is_ok()
+}
+/// The result of the last check when it is under 10 seconds old, otherwise a fresh check.
+fn online() -> bool {
+    if let Some((at, ok)) = *NET.lock().unwrap() { if at.elapsed() < Duration::from_secs(10) { return ok; } }
+    let ok = probe_online();
+    *NET.lock().unwrap() = Some((std::time::Instant::now(), ok));
+    ok
+}
+
+/// Reachable even while locked and signed out: the sign-in screen asks this before it offers sign-in.
+#[tauri::command]
+pub async fn net_online(w: WebviewWindow) -> bool {
+    if w.label() != "status" { return true; }
+    tauri::async_runtime::spawn_blocking(|| { *NET.lock().unwrap() = None; online() }).await.unwrap_or(false)
+}
 
 /// Reachable even while locked (and even signed out): what the lock screen needs to draw itself.
 #[tauri::command]

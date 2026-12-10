@@ -24,7 +24,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_System_Threading", "Win32_System_Registry", "Win32_Security", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation", "Win32_System_Diagnostics_Debug", "Win32_System_Time"] }
+windows-sys = { version = "0.59", features = ["Win32_System_Threading", "Win32_System_Registry", "Win32_Security", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation", "Win32_System_Diagnostics_Debug", "Win32_System_Time", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]   # set by `tauri build`: use the embedded pages

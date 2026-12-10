@@ -204,7 +204,7 @@ fn main() {
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
             cmds::work_manager_answer, cmds::music_get, cmds::yt_view, cmds::yt_status, cmds::yt_close, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
             cmds::session_get, cmds::sign_in, cmds::create_account, cmds::sign_out, cmds::user_save, cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
-            cmds::lock_status, cmds::lock_unlock, cmds::lock_dev_generate,
+            cmds::net_online, cmds::lock_status, cmds::lock_unlock, cmds::lock_dev_generate,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -223,9 +223,8 @@ fn main() {
                 events_file: events_file.clone(), ready: std::sync::atomic::AtomicBool::new(false), tray: Mutex::new(None),
             });
             app.manage(ctx.clone());
-            // Restore an unexpired sign-in quietly: just the session, not the sign-in side effects
-            // (showing the companion window, etc.), which run once the windows have actually loaded.
-            if let Some(role) = unlock::load_session(&dir) { unlock::set_session(Some(role)); }
+            // Every start asks for the sign-in again (after the internet check), so no earlier sign-in is restored.
+            unlock::clear_session(&dir);
             ctx.create_tray()?;
             ctx.apply_capture_protection();   // the always-on-top companion window already exists; the others are built protected
             cmds::open_status(&ctx);   // the window opens at every start, and its first screen is the sign-in

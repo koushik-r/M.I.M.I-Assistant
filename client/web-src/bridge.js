@@ -83,6 +83,7 @@
     update: { check: call('update_check'), install: call('update_install') },
     folder: (title) => invoke('settings_folder', { title }),
     session: { get: call('session_get'), signIn: (id, password) => invoke('sign_in', { id, password }), createAccount: (name, password) => invoke('create_account', { name, password }), signOut: () => invoke('sign_out'), saveUser: (name, password) => invoke('user_save', { name, password }) },
+    net: { online: call('net_online') },
     lock: {
       status: call('lock_status'),
       unlock: (key) => invoke('lock_unlock', { key }),

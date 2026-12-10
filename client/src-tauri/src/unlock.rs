@@ -79,6 +79,7 @@ fn session_file(dir: &Path) -> PathBuf { dir.join("session.json") }
 
 /// Remembers who is signed in, for today only. Tomorrow the file no longer matches and is ignored (and removed),
 /// so a user who never reopens the app before closing it still needs to sign in again every day.
+#[allow(dead_code)]
 pub fn save_session(dir: &Path, role: Role) {
     let date = today();
     let v = serde_json::json!({ "role": role_tag(role), "date": date, "mac": session_mac(role, &date) });
@@ -87,6 +88,7 @@ pub fn save_session(dir: &Path, role: Role) {
     if std::fs::write(&tmp, v.to_string()).is_ok() { let _ = std::fs::rename(&tmp, session_file(dir)); }
 }
 
+#[allow(dead_code)]   // the app no longer restores a sign-in at start; kept with its tests
 /// What a fresh app start should sign back in as, if anything: only a session saved today, for this machine.
 pub fn load_session(dir: &Path) -> Option<Role> {
     let v: serde_json::Value = std::fs::read_to_string(session_file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok())?;

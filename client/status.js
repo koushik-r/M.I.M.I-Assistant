@@ -52,9 +52,9 @@ function applyLayout() {
   $('footView').textContent = collage ? 'COLLAGE VIEW' : 'FOCUS VIEW';
   $('footView').hidden = !companion;   // there is only one layout until Developer/Admin mode is on
   $('workView').hidden = !(prefs.service === 'work' || !companion); $('musicView').hidden = !(companion && prefs.service === 'music');
-  for (const t of document.querySelectorAll('.service-tab')) {
+  for (const t of document.querySelectorAll('.service-tab[data-service]')) {   // not the Settings tabs, which share the class
     const on = t.dataset.service === prefs.service;
-    t.classList.toggle('active', on); t.querySelector('.tab-active').hidden = !on;
+    t.classList.toggle('active', on); const badge = t.querySelector('.tab-active'); if (badge) badge.hidden = !on;
   }
   for (const b of $('posSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.position === prefs.position);
   if (document.activeElement !== $('workWidth')) $('workWidth').value = prefs.workWidth;
@@ -722,8 +722,29 @@ function drawGate() {
   $('gtIn').className = creating ? '' : 'sel'; $('gtNew').className = creating ? 'sel' : '';
   $('gMsg').textContent = '';
 }
+let gateStarted = false, offline = false;
+/* a running counter on the "Checking…" screen, so a slow check can be told from a stuck one */
+const checkStart = Date.now();
+const checkTimer = setInterval(() => {
+  if ($('gateChecking').hidden) { clearInterval(checkTimer); return; }
+  $('gTimer').textContent = Math.floor((Date.now() - checkStart) / 1000) + 's';
+}, 250);
+/* an unanswered or failed check counts as offline, so the screen is never left blank */
+const netOnline = () => new Promise((resolve) => {
+  const t = setTimeout(() => resolve(false), 5000);
+  try { window.settings.net.online().then((v) => { clearTimeout(t); resolve(v === true); }, () => { clearTimeout(t); resolve(false); }); }
+  catch { clearTimeout(t); resolve(false); }
+});
+function showOffline(on) {
+  offline = on;
+  $('gateChecking').hidden = true;
+  $('gateOffline').hidden = !on; $('gateForm').hidden = on;
+  $('gOffMsg').textContent = '';
+}
 async function openGate() {
-  setGate(true);
+  setGate(true); gateStarted = true;
+  if (!(await netOnline())) { showOffline(true); return; }   // no sign-in is offered until the computer is online
+  showOffline(false);
   const s = await window.settings.session.get().catch(() => null);
   if (s && s.role && s.role !== 'none') { await enter(); return; }
   hasUser = !s || s.hasUser !== false; creating = false;
@@ -735,6 +756,18 @@ async function enter() {
   if (p) prefs = { ...prefs, ...p };
   applyLayout(); tick();
 }
+$('gRetry').onclick = async () => {
+  $('gRetry').disabled = true; $('gOffMsg').textContent = 'Checking…';
+  const on = await netOnline(); $('gRetry').disabled = false;
+  if (on) await openGate(); else $('gOffMsg').textContent = 'Still no internet connection.';
+};
+/* while the sign-in screen is up, follow the connection: offline hides the form, back online brings it back */
+setInterval(async () => {
+  if (!gated || !gateStarted) return;
+  const on = await netOnline();
+  if (!on && !offline) showOffline(true);
+  else if (on && offline) await openGate();
+}, 4000);
 $('gtIn').onclick = () => { creating = false; drawGate(); $('gId').focus(); };
 $('gtNew').onclick = () => { creating = true; drawGate(); $('gId').focus(); };
 $('gateForm').onsubmit = async (e) => {
@@ -754,6 +787,6 @@ if (window.__TAURI__) window.__TAURI__.event.listen('ui', (e) => { if (e.payload
 /* ===================== start ===================== */
 buildHead();
 applyLayout();
-checkLock().then((locked) => { if (!locked) openGate(); });
+Promise.race([checkLock(), new Promise((r) => setTimeout(() => r(false), 6000))]).then((locked) => { if (!locked) openGate(); });
 setInterval(tick, 3000);
 setInterval(clocks, 1000);
