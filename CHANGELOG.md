@@ -4,6 +4,23 @@ Each release's notes are shown in the Documentation page, and in Settings, Gener
 `scripts/package-release.ps1` writes the section for the current version (or **Unreleased**) to `release/RELEASE_NOTES.md`;
 attach it with `gh release create vX.Y.Z --notes-file release/RELEASE_NOTES.md ...`.
 
+## 1.2.4 (2026-12-11)
+
+### Collage view
+- **The collage grows with the services.** It shows one column per service available to you (Work Manager, YouTube and, for Developer, Programmer). Work Manager keeps the width you choose; the others share the rest equally.
+
+### Earlier changes now in the notes
+- **GitHub Copilot** can be chosen as the AI assistant instead of Claude.
+- **Card details** open in a window with tabs.
+- Azure DevOps link and data-folder fixes, plus extra anti-tamper checks on the app's own files and on virtual machines.
+
+### Programmer tab (Developer mode only)
+- **New Programmer tab** next to Work Manager and YouTube: 13 levels of coding questions in **Python**, from adding two numbers through if/else, loops, strings, lists, sets, maps and stacks to an efficiency question.
+- **Write and run on this computer.** Each program reads its input from standard input and prints the answer (like LeetCode / HackerRank). Needs `python` installed; if it is missing the tab shows an install hint.
+- **Fixed, hidden test cases.** The first examples are shown; the rest (edge cases: zero, negatives, empty, huge, slow-if-naive) report pass/fail only, so only a general solution passes. A program that never reads its input is rejected.
+- **Unlocking.** A level opens the next one once it passes in Python. Progress is kept by the app, not the page.
+- **Syntax icon** (documentation icon beside the tabs) opens a Python syntax cheat sheet.
+
 ## 1.2.3 (2026-12-10)
 
 ### Sign-in
