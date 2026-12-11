@@ -340,7 +340,7 @@ pub fn ui_set(w: WebviewWindow, ctx: C, key: String, value: Value) -> bool {
     let ok = match key.as_str() {
         "theme" => value.as_str().map_or(false, |v| crate::ctx::THEMES.contains(&v)),
         "view" => matches!(value.as_str(), Some("focus")) || (ctx.has_companion() && value.as_str() == Some("collage")),
-        "service" => matches!(value.as_str(), Some("work")) || (ctx.has_companion() && value.as_str() == Some("music")),
+        "service" => matches!(value.as_str(), Some("work")) || (ctx.has_companion() && value.as_str() == Some("music")) || (ctx.dev_mode() && value.as_str() == Some("code")),
         "position" => matches!(value.as_str(), Some("left" | "right")),
         "captureProof" => ctx.dev_mode() && value.is_boolean(),
         "workWidth" => value.as_f64().map_or(false, |v| v.fract() == 0.0 && (35.0..=65.0).contains(&v) && v % 5.0 == 0.0),
@@ -833,4 +833,21 @@ mod tests {
         assert!(copyable(id) && copyable(&format!("claude --resume {id}")) && copyable(&format!("copilot --resume={id}")));
         assert!(!copyable("rm -rf /") && !copyable(&format!("{id}; calc")) && !copyable("0123ABCD-4567-89ab-cdef-0123456789ab"));
     }
+}
+
+/// Programmer tab (Developer only): the questions, the toolchains found on this computer, and the progress so far.
+#[tauri::command]
+pub async fn code_info(w: WebviewWindow, ctx: C<'_>) -> Result<Value, String> {
+    if !is_status(&w) || !ctx.dev_mode() { return Ok(Value::Null); }
+    let c = ctx.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::code::info(&c)).await.map_err(|e| e.to_string())
+}
+
+/// Compiles and runs the learner's program against one question's fixed tests (off the UI thread: it can take a while).
+#[tauri::command]
+pub async fn code_run(w: WebviewWindow, ctx: C<'_>, id: String, lang: String, code: String) -> Result<Value, String> {
+    if !is_status(&w) || !ctx.dev_mode() { return Ok(json!({ "ok": false, "error": NOPE })); }
+    let c = ctx.inner().clone();
+    let root = crate::user_dir().join("code-run");
+    tauri::async_runtime::spawn_blocking(move || crate::code::run(&c, &root, &id, &lang, &code)).await.map_err(|e| e.to_string())
 }

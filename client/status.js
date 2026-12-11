@@ -51,7 +51,9 @@ function applyLayout() {
   $('viewIcon').textContent = collage ? '▣' : '▦';
   $('footView').textContent = collage ? 'COLLAGE VIEW' : 'FOCUS VIEW';
   $('footView').hidden = !companion;   // there is only one layout until Developer/Admin mode is on
-  $('workView').hidden = !(prefs.service === 'work' || !companion); $('musicView').hidden = !(companion && prefs.service === 'music');
+  $('workView').hidden = !(prefs.service === 'work' || !companion || (prefs.service === 'code' && !prefs.devMode)); $('musicView').hidden = !(companion && prefs.service === 'music');
+  $('codeView').hidden = !(prefs.devMode && prefs.service === 'code'); $('codeDocsBtn').hidden = $('codeView').hidden || !!$('tabs').hidden;
+  if (window.programmerShow) window.programmerShow(!$('codeView').hidden);
   for (const t of document.querySelectorAll('.service-tab[data-service]')) {   // not the Settings tabs, which share the class
     const on = t.dataset.service === prefs.service;
     t.classList.toggle('active', on); const badge = t.querySelector('.tab-active'); if (badge) badge.hidden = !on;
@@ -59,9 +61,20 @@ function applyLayout() {
   for (const b of $('posSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.position === prefs.position);
   if (document.activeElement !== $('workWidth')) $('workWidth').value = prefs.workWidth;
   $('widthLabel').textContent = prefs.workWidth + '%';
-  $('collageGrid').style.setProperty('--work-width', prefs.workWidth + '%');
-  $('cWorkPanel').style.order = prefs.position === 'left' ? 0 : 2;
-  $('cMusicPanel').style.order = 1;
+  layoutCollage();
+}
+/* The collage shows one column per service that is available to this person. A new service only needs a
+   <section class="collage-panel" data-svc="..."> in the grid: Work Manager takes the chosen width, the others share the rest. */
+function layoutCollage() {
+  const panels = [...$('collageGrid').querySelectorAll('.collage-panel[data-svc]')];
+  for (const p of panels) { const dev = p.hasAttribute('data-dev'); p.hidden = dev && !prefs.devMode; }
+  const shown = panels.filter((p) => !p.hidden);
+  const work = shown.find((p) => p.dataset.svc === 'work'), others = shown.filter((p) => p !== work);
+  const ordered = work ? (prefs.position === 'left' ? [work, ...others] : [...others, work]) : others;
+  ordered.forEach((p, i) => { p.style.order = i; });
+  const w = prefs.workWidth, rest = others.length ? (100 - w) / others.length : 0;
+  $('collageGrid').style.gridTemplateColumns = ordered.map((p) => `minmax(0, ${p === work ? (others.length ? w : 100) : rest}fr)`).join(' ');
+  if (window.programmerCollage) window.programmerCollage(!$('collage').hidden && prefs.devMode);
 }
 $('viewToggle').onclick = () => setPref('view', prefs.view === 'collage' ? 'focus' : 'collage');
 for (const t of document.querySelectorAll('.service-tab')) t.onclick = () => setPref('service', t.dataset.service);
@@ -701,6 +714,7 @@ $('ytHome').onclick = () => { ytStopped = false; ytGo = 'https://www.youtube.com
 $('ytStop').onclick = async () => { if (ytStopped) { ytStopped = false; ytKey = ''; ytSync(); } else { ytStopped = true; yt = await api.music.ytClose(); ytKey = ''; ytDraw(); } };
 $('c_ytOpen').onclick = () => { ytStopped = false; prefs.service = 'music'; setPref('view', 'focus'); window.uiPrefs.set('service', 'music'); ytKey = ''; };
 $('c_ytStop').onclick = () => $('ytStop').click();
+$('c_codeOpen').onclick = () => { prefs.service = 'code'; setPref('view', 'focus'); window.uiPrefs.set('service', 'code'); };
 window.addEventListener('resize', () => { ytKey = ''; ytSync(); });
 setInterval(ytSync, 500);
 

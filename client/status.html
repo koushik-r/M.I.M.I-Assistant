@@ -157,6 +157,8 @@
   <nav class="service-tabs" id="tabs">
     <button class="service-tab" data-service="work"><span>▤</span> Work Manager <span class="tab-active" hidden>ACTIVE</span></button>
     <button class="service-tab" data-service="music"><span>♫</span> YouTube <span class="tab-active" hidden>ACTIVE</span></button>
+    <button class="service-tab" data-service="code" data-dev hidden><span>&lt;/&gt;</span> Programmer <span class="tab-active" hidden>ACTIVE</span></button>
+    <button class="btn icon secondary" id="codeDocsBtn" data-dev hidden title="Syntax examples for the language you are using" aria-label="Syntax examples"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></button>
   </nav>
 
   <main id="focus">
@@ -228,20 +230,51 @@
         <div class="tiny" style="margin-top:8px">This is YouTube itself, so ads and sign-in work as on youtube.com. Hide the video to just listen: it keeps playing.</div>
       </section>
     </div>
+
+    <div id="codeView" hidden>
+      <div class="code-layout">
+        <aside class="panel code-levels" id="codeLevels" aria-label="Levels"></aside>
+        <section class="panel panel-pad code-main">
+          <div class="code-banner" id="codeBanner" hidden></div>
+          <div class="section-head">
+            <div><h2 id="codeTitle">Programmer</h2><div class="tiny" id="codeTopic"></div></div>
+            <div class="segmented" id="codeLangs" role="tablist" aria-label="Language">
+              <button data-lang="python">Python</button>
+            </div>
+          </div>
+          <div id="codeStatement" class="code-statement"></div>
+          <div class="code-editor-bar">
+            <span class="tiny" id="codeToolNote"></span>
+            <span class="bar"><button class="btn small secondary" id="codeReset" title="Replace your code with the starter template">Reset</button><button class="btn small primary" id="codeRun">&#9654; Run tests</button></span>
+          </div>
+          <textarea id="codeEditor" class="code-editor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Your code"></textarea>
+          <div id="codeResult" class="code-result" aria-live="polite"></div>
+        </section>
+      </div>
+      <aside id="codeDocs" class="code-docs" hidden>
+        <div class="code-docs-head"><b id="codeDocsTitle">Syntax</b><button class="btn icon secondary" id="codeDocsClose" aria-label="Close" style="width:30px;height:30px;padding:0">×</button></div>
+        <div id="codeDocsBody" class="code-docs-body"></div>
+      </aside>
+    </div>
   </main>
 
   <main id="collage" hidden>
     <div class="collage-config">
-      <div><b style="font-size:13px">Collage workspace</b><div class="tiny">Both services remain visible. Adjust the layout to your preference.</div></div>
+      <div><b style="font-size:13px">Collage workspace</b><div class="tiny">Every service stays visible. Adjust the layout to your preference.</div></div>
       <div class="segmented" id="posSeg"><button data-position="left">Work Manager left</button><button data-position="right">Work Manager right</button></div>
       <div class="resize-control"><span class="tiny">Work Manager width</span><input type="range" min="35" max="65" step="5" id="workWidth"><b id="widthLabel">55%</b></div>
     </div>
     <div class="collage-grid" id="collageGrid">
-      <section class="panel collage-panel work" id="cWorkPanel"><div class="panel-pad" id="cWork"></div></section>
-      <section class="panel collage-panel music" id="cMusicPanel"><div class="panel-pad">
+      <section class="panel collage-panel work" id="cWorkPanel" data-svc="work"><div class="panel-pad" id="cWork"></div></section>
+      <section class="panel collage-panel music" id="cMusicPanel" data-svc="music"><div class="panel-pad">
         <div class="section-head"><h3>YouTube</h3></div>
         <div class="tiny" id="c_ytNow" style="margin-top:10px">Not open</div>
         <div class="bar" style="margin-top:12px"><button class="btn small" id="c_ytOpen">Open YouTube</button><button class="btn small secondary" id="c_ytStop">Stop</button></div>
+      </div></section>
+      <section class="panel collage-panel code" id="cCodePanel" data-svc="code" data-dev hidden><div class="panel-pad">
+        <div class="section-head"><h3>Programmer</h3></div>
+        <div class="tiny" id="c_codeNow" style="margin-top:10px">Practice problems</div>
+        <div class="bar" style="margin-top:12px"><button class="btn small" id="c_codeOpen">Open Programmer</button></div>
       </div></section>
     </div>
   </main>
@@ -273,7 +306,7 @@
         <h3>Collage preferences</h3>
         <div class="setting-row"><label>Work Manager position</label><div class="segmented" id="sPosSeg" style="display:inline-flex"><button data-v="left">Left</button><button data-v="right">Right</button></div></div>
         <div class="setting-row"><label>Work Manager panel width: <b id="wLabel">55%</b></label><input id="wRange" type="range" min="35" max="65" step="5" style="width:100%"></div>
-        <p class="tiny">Both services retain at least 35% of the available collage width.</p>
+        <p class="tiny">Work Manager keeps at least 35% of the collage width; the other services share the rest equally.</p>
       </section>
     </div>
     <h2 class="gh">Updates</h2>
@@ -665,5 +698,6 @@
 </div>
 <script src="status.js"></script>
 <script src="docs.js"></script>
+<script src="programmer.js"></script>
 <script type="module" src="settings.js"></script>
 </body></html>

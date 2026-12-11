@@ -106,6 +106,11 @@
     workManager: { setOn, setMode, setPollMinutes, setIdleMinutes, setCompanion, graph },
   };
 
+  window.programmer = {
+    info: call('code_info'),
+    run: (id, lang, code) => invoke('code_run', { id, lang, code }),
+  };
+
   window.uiPrefs = {
     get: call('ui_get'),
     set: (key, value) => invoke('ui_set', { key, value }),

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod brain;
 mod cmds;
+mod code;
 mod companions;
 mod config;
 mod ctx;
@@ -204,7 +205,7 @@ fn main() {
             cmds::work_manager_set, cmds::work_manager_mode, cmds::work_manager_copy, cmds::work_manager_act, cmds::work_manager_approve,
             cmds::work_manager_answer, cmds::music_get, cmds::yt_view, cmds::yt_status, cmds::yt_close, cmds::music_setvolume, cmds::music_languages, cmds::music_search, cmds::music_add,
             cmds::session_get, cmds::sign_in, cmds::create_account, cmds::sign_out, cmds::user_save, cmds::app_data_delete, cmds::update_check, cmds::update_install, cmds::music_remove, cmds::music_clear, cmds::music_play, cmds::music_cmd,
-            cmds::net_online, cmds::lock_status, cmds::lock_unlock, cmds::lock_dev_generate,
+            cmds::net_online, cmds::lock_status, cmds::lock_unlock, cmds::lock_dev_generate, cmds::code_info, cmds::code_run,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

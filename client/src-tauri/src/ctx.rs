@@ -47,7 +47,7 @@ impl Ctx {
         let admin = self.is_admin();
         let companion = self.has_companion();
         json!({ "theme": theme, "devMode": dev, "adminMode": admin, "captureProof": proof, "role": self.role(), "view": if companion && s.str("view") == Some("collage") { "collage" } else { "focus" },
-            "service": if companion && s.str("service") == Some("music") { "music" } else { "work" },
+            "service": match s.str("service") { Some("music") if companion => "music", Some("code") if dev => "code", _ => "work" },
             "position": if s.str("position") == Some("right") { "right" } else { "left" }, "workWidth": w })
     }
     /// Screenshot and screen-share proof: on unless the developer switched it off (Settings, Developer mode).
