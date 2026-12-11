@@ -5,7 +5,7 @@
   "identifier": "local.workmanagement.app",
   "build": {
     "frontendDist": "../web",
-    "beforeBundleCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../../scripts/set-self-hash.ps1"
+    "beforeBundleCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/set-self-hash.ps1"
   },
   "app": {
     "withGlobalTauri": true,
